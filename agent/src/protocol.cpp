@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright © 2026 Norvitex OÜ (AltaStor.com)
+
+#include "protocol.h"
+
+#include "json.h"
+
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+
+namespace abr::agent {
+
+namespace {
+
+json::Object machineMembers(const Machine& machine) {
+    json::Array volumes;
+    for (const auto& volume : machine.volumes) {
+        json::Object item{
+            {"mount_point", volume.mountPoint},
+            {"label", volume.label},
+            {"file_system", volume.fileSystem},
+        };
+        if (volume.sizeBytes) {
+            item["size_bytes"] = *volume.sizeBytes;
+        }
+        if (volume.freeBytes) {
+            item["free_bytes"] = *volume.freeBytes;
+        }
+        volumes.emplace_back(std::move(item));
+    }
+    return {
+        {"hostname", machine.hostname},
+        {"domain", machine.domain},
+        {"os_name", machine.osName},
+        {"os_version", machine.osVersion},
+        {"os_kind", machine.osKind},
+        {"agent_version", machine.agentVersion},
+        {"volumes", std::move(volumes)},
+    };
+}
+
+std::optional<json::Value> tryParse(const std::string& body) {
+    try {
+        return json::parse(body);
+    } catch (const json::ParseError&) {
+        return std::nullopt;
+    }
+}
+
+} // namespace
+
+std::string registerBody(const std::string& token, const Machine& machine) {
+    json::Object body = machineMembers(machine);
+    body["token"] = token;
+    body["machine_id"] = machine.machineId;
+    return json::write(json::Value(std::move(body)));
+}
+
+std::string heartbeatBody(const std::string& agentId, const std::string& agentKey, const Machine& machine) {
+    json::Object body = machineMembers(machine);
+    body["agent_id"] = agentId;
+    body["agent_key"] = agentKey;
+    return json::write(json::Value(std::move(body)));
+}
+
+Registration parseRegistration(const std::string& body) {
+    const auto value = tryParse(body);
+    if (!value) {
+        throw std::runtime_error("the server's answer to the sign-up is not JSON");
+    }
+    Registration registration;
+    registration.agentId = value->stringAt("agent_id").value_or("");
+    registration.agentKey = value->stringAt("agent_key").value_or("");
+    if (registration.agentId.empty() || registration.agentKey.empty()) {
+        throw std::runtime_error("the server's answer to the sign-up has no agent ID or key");
+    }
+    registration.pollSeconds = parsePollSeconds(body);
+    return registration;
+}
+
+int parsePollSeconds(const std::string& body) {
+    const auto value = tryParse(body);
+    const auto seconds = value ? value->numberAt("poll_seconds") : std::nullopt;
+    if (!seconds) {
+        return DEFAULT_POLL_SECONDS;
+    }
+    return static_cast<int>(std::clamp(*seconds, double(MIN_POLL_SECONDS), double(MAX_POLL_SECONDS)));
+}
+
+std::string errorCode(const std::string& body) {
+    const auto value = tryParse(body);
+    const json::Value* error = value ? value->find("error") : nullptr;
+    return error ? error->stringAt("code").value_or("") : "";
+}
+
+std::string errorMessage(const std::string& body) {
+    const auto value = tryParse(body);
+    const json::Value* error = value ? value->find("error") : nullptr;
+    if (error) {
+        if (auto message = error->stringAt("message")) {
+            return *message;
+        }
+    }
+    return body.size() > 200 ? body.substr(0, 200) + "..." : body;
+}
+
+std::string normalizeThumbprint(const std::string& text) {
+    std::string hex;
+    for (const char c : text) {
+        if (c == ':' || c == ' ' || c == '-') {
+            continue;
+        }
+        if (!std::isxdigit(static_cast<unsigned char>(c))) {
+            return "";
+        }
+        hex += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return hex.size() == 64 ? hex : "";
+}
+
+} // namespace abr::agent

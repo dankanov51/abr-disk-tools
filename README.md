@@ -13,6 +13,10 @@ They are the data movers a backup server invokes once per disk. Every tool has
 the same commands, the same options apart from its hypervisor's own, and the
 same `--json` results, and they read and write the same repositories.
 
+Beside the disk tools, `agent/` holds `abr-agent`, the backup agent for
+Windows clients and servers, and its installer `abr-agent.msi`; it builds on
+its own, without vcpkg: [agent/README.md](agent/README.md).
+
 Beside them, on Linux, `nbdkit-abr-plugin` serves a chain of backups read-only
 over NBD as the disk it restores to. Proxmox VE restores read each disk from it:
 [nbdkit-plugin/README.md](nbdkit-plugin/README.md), [manual](doc/nbdkit-abr-plugin.md).

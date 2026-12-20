@@ -13,6 +13,16 @@ cherry-pick.
 
 ### Added
 
+- `abr-agent`, the backup agent for Windows clients and servers, and its
+  installer `abr-agent.msi`, in `agent/`: the first stage of the backup
+  server's inventory source "Windows Client / Server". The service
+  `AltaStorAgent` signs up with the server using the registration token the
+  console gives (MSI properties `SERVER`, `TOKEN`, `THUMBPRINT`, or
+  `abr-agent register`), keeps its key encrypted with DPAPI in
+  `%ProgramData%\AltaStor\Agent`, and reports its machine and volumes over
+  HTTPS, pinning the server's certificate. Backup and restore follow. It
+  builds on its own, without vcpkg; see [agent/README.md](agent/README.md).
+
 - `abr-vhdx-tool restore --block-size BYTES` gives a dynamic disk that the
   restore creates the block size of its source. With the default of 32 MiB
   the copy of a disk made with 1 MiB blocks took more room than the original.

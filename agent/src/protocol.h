@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright © 2026 Norvitex OÜ (AltaStor.com)
+//
+// What the agent and the backup server say to each other (abr-core,
+// doc/WindowsAgent.md), apart from how it travels: the bodies of the sign-up
+// and the heartbeat, and the reading of the answers. No Windows in here, so it
+// is tested on every system.
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace abr::agent {
+
+struct Volume {
+    std::string mountPoint; // "C:\"
+    std::string label;
+    std::string fileSystem; // "NTFS"
+    std::optional<std::uint64_t> sizeBytes;
+    std::optional<std::uint64_t> freeBytes;
+};
+
+struct Machine {
+    std::string machineId; // the Windows MachineGuid
+    std::string hostname;
+    std::string domain;     // the Active Directory DNS domain, empty in a workgroup
+    std::string osName;     // "Windows Server 2022 Standard"
+    std::string osVersion;  // "10.0.20348"
+    std::string osKind;     // "client" or "server"
+    std::string agentVersion;
+    std::vector<Volume> volumes;
+};
+
+struct Registration {
+    std::string agentId;
+    std::string agentKey;
+    int pollSeconds = 0;
+};
+
+// The server's limits on a poll interval it answers: anything outside is taken as the nearest bound.
+constexpr int MIN_POLL_SECONDS = 5;
+constexpr int MAX_POLL_SECONDS = 3600;
+constexpr int DEFAULT_POLL_SECONDS = 30;
+
+// POST /agent/v1/register
+std::string registerBody(const std::string& token, const Machine& machine);
+// POST /agent/v1/heartbeat. The agent's ID and key travel in the body, so that they are sent only after the
+// server's certificate has been checked (see https.cpp).
+std::string heartbeatBody(const std::string& agentId, const std::string& agentKey, const Machine& machine);
+
+// The answer to a sign-up; throws std::runtime_error when it lacks the agent's ID or key.
+Registration parseRegistration(const std::string& body);
+// The poll interval of a heartbeat's answer, within bounds; DEFAULT_POLL_SECONDS when it has none.
+int parsePollSeconds(const std::string& body);
+// error.code of an error answer, empty when the body has none.
+std::string errorCode(const std::string& body);
+// error.message of an error answer, else the body itself, shortened.
+std::string errorMessage(const std::string& body);
+
+// A SHA-256 fingerprint as the server shows it ("AB:CD:..."), or as typed, in upper-case hex without separators;
+// empty when it is not 64 hex digits.
+std::string normalizeThumbprint(const std::string& text);
+
+} // namespace abr::agent
