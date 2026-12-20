@@ -26,15 +26,22 @@ struct Step {
     int waitSeconds;
 };
 
-// Signs up when there is no identity yet. Answers the identity, or nothing when it cannot (logged).
-std::optional<Identity> ensureIdentity(const Settings& settings, const Machine& machine) {
-    if (auto identity = loadIdentity()) {
-        return identity;
-    }
+// The identity to report with: a new one when the settings hold a registration token (a first installation, or one
+// that moves the agent to a server), else the one in place. Nothing when there is none (logged).
+std::optional<Identity> ensureIdentity(const Machine& machine) {
+    const Settings settings = loadSettings();
     if (settings.token.empty()) {
+        if (auto identity = loadIdentity()) {
+            return identity;
+        }
         logLine("Not signed up and no registration token. Install the agent with the command the console shows "
                 "(Inventory, Windows Client / Server, Download agent), or run: abr-agent register --server <url> "
                 "--token <token>");
+        return std::nullopt;
+    }
+    if (settings.serverUrl.empty()) {
+        logLine("A registration token is set but no backup server. Run: abr-agent register --server <url> --token "
+                "<token>");
         return std::nullopt;
     }
     const HttpsClient client(settings.serverUrl, settings.thumbprint);
@@ -45,7 +52,7 @@ std::optional<Identity> ensureIdentity(const Settings& settings, const Machine& 
         return std::nullopt;
     }
     const Registration registration = parseRegistration(response.body);
-    const Identity identity{registration.agentId, registration.agentKey};
+    const Identity identity{registration.agentId, registration.agentKey, settings.serverUrl, settings.thumbprint};
     saveIdentity(identity);
     forgetToken();
     logLine("Signed up at " + settings.serverUrl + " as agent " + identity.agentId + ".");
@@ -53,18 +60,12 @@ std::optional<Identity> ensureIdentity(const Settings& settings, const Machine& 
 }
 
 Step reportOnce() {
-    const Settings settings = loadSettings();
-    if (settings.serverUrl.empty()) {
-        logLine("No backup server set. Install the agent with the command the console shows, or run: abr-agent "
-                "register --server <url> --token <token>");
-        return {Outcome::Retry, RETRY_MAX_SECONDS};
-    }
     const Machine machine = describeMachine();
-    const auto identity = ensureIdentity(settings, machine);
+    const auto identity = ensureIdentity(machine);
     if (!identity) {
         return {Outcome::Retry, RETRY_MAX_SECONDS};
     }
-    const HttpsClient client(settings.serverUrl, settings.thumbprint);
+    const HttpsClient client(identity->serverUrl, identity->thumbprint);
     const HttpResponse response =
         client.postJson("/agent/v1/heartbeat", heartbeatBody(identity->agentId, identity->agentKey, machine));
     if (response.status == 200) {
@@ -72,10 +73,10 @@ Step reportOnce() {
     }
     if (response.status == 401 && errorCode(response.body) == "agent_unauthorized") {
         logLine("The server no longer knows this agent (removed from the inventory, or signed up again elsewhere). "
-                "It signs up again when a registration token is set.");
+                "It signs up again when it is given a new registration token.");
         return {Outcome::NeedsSignUp, RETRY_MIN_SECONDS};
     }
-    logLine("Report to " + settings.serverUrl + " refused (HTTP " + std::to_string(response.status) +
+    logLine("Report to " + identity->serverUrl + " refused (HTTP " + std::to_string(response.status) +
             "): " + errorMessage(response.body));
     return {Outcome::Retry, RETRY_MIN_SECONDS};
 }

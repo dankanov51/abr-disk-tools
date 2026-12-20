@@ -111,9 +111,8 @@ int commandRegister(const std::vector<std::string>& args) {
         std::fputs("register needs --server <url> and --token <token>.\n", stderr);
         return 2;
     }
+    // The token there makes the next round sign up anew, also for a machine that was signed up before.
     saveSettings(settings);
-    // A new token means a new sign-up, also for a machine that was signed up before.
-    forgetIdentity();
     if (!signUpAndReportOnce()) {
         std::fputs("The agent could not sign up; see the lines above. The service tries again on its own.\n", stderr);
         return 1;
@@ -125,11 +124,18 @@ int commandRegister(const std::vector<std::string>& args) {
 int commandStatus() {
     const Settings settings = loadSettings();
     const auto identity = loadIdentity();
-    std::printf("Server:      %s\n", settings.serverUrl.empty() ? "(not set)" : settings.serverUrl.c_str());
-    std::printf("Fingerprint: %s\n", settings.thumbprint.empty() ? "(none, Windows checks the certificate)"
-                                                                 : settings.thumbprint.c_str());
-    std::printf("Token:       %s\n", settings.token.empty() ? "(none)" : "set, not used yet");
-    std::printf("Agent ID:    %s\n", identity ? identity->agentId.c_str() : "(not signed up)");
+    if (identity) {
+        std::printf("Signed up:   agent %s\n", identity->agentId.c_str());
+        std::printf("Server:      %s\n", identity->serverUrl.c_str());
+        std::printf("Fingerprint: %s\n", identity->thumbprint.empty() ? "(none, Windows checks the certificate)"
+                                                                      : identity->thumbprint.c_str());
+    } else {
+        std::puts("Signed up:   no");
+    }
+    if (!settings.token.empty()) {
+        std::printf("Next:        sign up at %s with the registration token set\n",
+                    settings.serverUrl.empty() ? "(no server set)" : settings.serverUrl.c_str());
+    }
     return 0;
 }
 

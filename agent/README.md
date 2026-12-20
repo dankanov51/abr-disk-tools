@@ -11,12 +11,13 @@ seconds. File backup and restore follow.
 
 - The service `AltaStorAgent` (LocalSystem, automatic start) runs `abr-agent.exe` from
   `C:\Program Files\AltaStor\Agent`.
-- Its settings are in `HKLM\SOFTWARE\AltaStor\Agent`: `Server`, `Thumbprint` and, until the agent has signed up,
-  `Token`. The installer writes them from the MSI properties `SERVER`, `THUMBPRINT` and `TOKEN`; an upgrade without
-  them keeps the ones in place.
-- After signing up it keeps its ID and key in `%ProgramData%\AltaStor\Agent\state.json`, the key encrypted with
-  DPAPI for the machine, in a folder only SYSTEM and the Administrators can open, and deletes the token. Its log is
-  `agent.log` there.
+- What it signs up with is in `HKLM\SOFTWARE\AltaStor\Agent`: `Server`, `Thumbprint` and `Token`. The installer
+  writes them from the MSI properties `SERVER`, `THUMBPRINT` and `TOKEN`; `abr-agent register` writes them by hand. A
+  token there means "sign up", also for an agent that has signed up before, as when it moves to another server.
+- After signing up it keeps its ID and key, with the server and fingerprint, in
+  `%ProgramData%\AltaStor\Agent\state.json`, the key encrypted with DPAPI for the machine, in a folder only SYSTEM and
+  the Administrators can open, and deletes the token. An upgrade, which writes the settings anew and empty when it is
+  given none, leaves it as it is. Its log is `agent.log` there.
 - The agent opens every connection itself, over HTTPS. With a fingerprint it accepts exactly the certificate whose
   SHA-256 that is, whoever issued it, and sends its secrets only after the check; without one Windows checks the
   certificate. `http://` is refused unless `ABR_AGENT_ALLOW_HTTP=1` (for a test server only).
@@ -25,7 +26,10 @@ seconds. File backup and restore follow.
 
 ## Installing
 
-The console shows the command, with a fresh token, under **Inventory, Windows Client / Server, Download agent**:
+**Inventory, Windows Client / Server, Download agent** in the console downloads an `abr-agent.msi` with the server,
+its fingerprint and a fresh token already in it (the backup server writes them into the MSI's Property table with
+msibuild): double-clicked, it installs and signs up with nothing to type. It works until the token expires. For a
+software deployment the console shows the command for the plain MSI:
 
 ```
 msiexec /i abr-agent.msi /qn SERVER="https://backup.example" TOKEN="abrt_..." THUMBPRINT="AB:CD:..."

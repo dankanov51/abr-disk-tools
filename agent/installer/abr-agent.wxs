@@ -32,18 +32,12 @@ Version and AgentExe come from there.
 
     <MajorUpgrade DowngradeErrorMessage="A newer AltaStor Backup Agent is installed already." />
 
-    <!-- SERVER, TOKEN and THUMBPRINT are Secure: passed to the elevated part of the installation also where
-         public properties are restricted. wixl does not write that, so the build adds them to SecureCustomProperties
-         afterwards with msibuild (../CMakeLists.txt). A setting not given on the command line keeps the value in place, so an upgrade without them keeps them. -->
-    <Property Id="SERVER" Secure="yes">
-      <RegistrySearch Id="ServerSearch" Root="HKLM" Key="SOFTWARE\AltaStor\Agent" Name="Server" Type="raw" Win64="yes" />
-    </Property>
-    <Property Id="TOKEN" Secure="yes">
-      <RegistrySearch Id="TokenSearch" Root="HKLM" Key="SOFTWARE\AltaStor\Agent" Name="Token" Type="raw" Win64="yes" />
-    </Property>
-    <Property Id="THUMBPRINT" Secure="yes">
-      <RegistrySearch Id="ThumbprintSearch" Root="HKLM" Key="SOFTWARE\AltaStor\Agent" Name="Thumbprint" Type="raw" Win64="yes" />
-    </Property>
+    <!-- SERVER, TOKEN and THUMBPRINT: the server to sign up with. Set on the command line, or in the Property
+         table of the MSI the backup server hands out ready to double-click. They are Secure, passed to the
+         elevated part of the installation also where public properties are restricted; wixl does not write that,
+         so the build adds them to SecureCustomProperties with msibuild (../CMakeLists.txt). An installation
+         without them writes them empty, which leaves a signed-up agent as it is: it keeps its server in its own
+         state. -->
     <!-- The token stays out of installer logs. -->
     <Property Id="MsiHiddenProperties" Value="TOKEN" />
     <Property Id="ARPCOMMENTS" Value="Backs up this machine to an AltaStor backup server" />
@@ -76,7 +70,7 @@ Version and AgentExe come from there.
                         Wait="yes" />
       </Component>
 
-      <!-- The settings, an empty one meaning not set; the agent deletes Token once it has signed up. -->
+      <!-- The settings for the next sign-up, an empty one meaning not set; the agent deletes Token once it has signed up. -->
       <Component Id="Settings" Guid="9A41C6E3-0D2B-47F5-A8C9-31E6B5D2F084" Win64="yes">
         <RegistryKey Root="HKLM" Key="SOFTWARE\AltaStor\Agent">
           <RegistryValue Name="Server" Type="string" Value="[SERVER]" KeyPath="yes" />

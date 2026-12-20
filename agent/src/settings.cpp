@@ -184,7 +184,9 @@ std::optional<Identity> loadIdentity() {
         Identity identity;
         identity.agentId = state.stringAt("agent_id").value_or("");
         identity.agentKey = unprotect(state.stringAt("agent_key_dpapi").value_or(""));
-        if (identity.agentId.empty() || identity.agentKey.empty()) {
+        identity.serverUrl = state.stringAt("server_url").value_or("");
+        identity.thumbprint = normalizeThumbprint(state.stringAt("thumbprint").value_or(""));
+        if (identity.agentId.empty() || identity.agentKey.empty() || identity.serverUrl.empty()) {
             return std::nullopt;
         }
         return identity;
@@ -197,6 +199,8 @@ void saveIdentity(const Identity& identity) {
     const json::Object state{
         {"agent_id", identity.agentId},
         {"agent_key_dpapi", protect(identity.agentKey)},
+        {"server_url", identity.serverUrl},
+        {"thumbprint", identity.thumbprint},
     };
     writeFileAtomically(statePath(), json::write(json::Value(state)));
 }
