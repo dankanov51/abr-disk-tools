@@ -119,4 +119,63 @@ std::string normalizeThumbprint(const std::string& text) {
     return hex.size() == 64 ? hex : "";
 }
 
+std::vector<BackupOrder> parseOrders(const std::string& body) {
+    std::vector<BackupOrder> found;
+    const auto value = tryParse(body);
+    const json::Value* orders = value ? value->find("orders") : nullptr;
+    if (orders == nullptr || !orders->isArray()) {
+        return found;
+    }
+    for (const auto& item : orders->asArray()) {
+        if (item.stringAt("type").value_or("") != "file-backup") {
+            continue;
+        }
+        BackupOrder order;
+        order.id = item.stringAt("id").value_or("");
+        for (const char* key : {"paths", "excludes"}) {
+            const json::Value* list = item.find(key);
+            if (list == nullptr || !list->isArray()) {
+                continue;
+            }
+            for (const auto& entry : list->asArray()) {
+                if (entry.isString() && !entry.asString().empty()) {
+                    (std::string(key) == "paths" ? order.paths : order.excludes).push_back(entry.asString());
+                }
+            }
+        }
+        const double part = item.numberAt("part_bytes").value_or(double(DEFAULT_PART_BYTES));
+        order.partBytes = static_cast<std::size_t>(std::clamp(part, double(MIN_PART_BYTES), double(MAX_PART_BYTES)));
+        if (!order.id.empty() && !order.paths.empty()) {
+            found.push_back(std::move(order));
+        }
+    }
+    return found;
+}
+
+std::string partPreamble(const std::string& agentId, const std::string& agentKey, std::uint64_t index) {
+    const json::Object header{{"agent_id", agentId}, {"agent_key", agentKey}, {"index", index}};
+    return json::write(json::Value(header)) + "\n";
+}
+
+std::string finishBody(const std::string& agentId, const std::string& agentKey, const BackupReport& report) {
+    json::Array skipped;
+    for (const auto& entry : report.skipped) {
+        skipped.emplace_back(json::Object{{"path", entry.path}, {"message", entry.message}});
+    }
+    json::Object body{
+        {"agent_id", agentId},
+        {"agent_key", agentKey},
+        {"status", report.completed ? "completed" : "failed"},
+        {"message", report.message},
+        {"files", report.files},
+        {"folders", report.folders},
+        {"bytes", report.bytes},
+        {"skipped_count", report.skippedCount},
+        {"skipped", std::move(skipped)},
+        {"archive_bytes", report.archiveBytes},
+        {"archive_sha256", report.archiveSha256},
+    };
+    return json::write(json::Value(std::move(body)));
+}
+
 } // namespace abr::agent

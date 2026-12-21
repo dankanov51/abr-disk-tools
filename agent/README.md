@@ -4,8 +4,8 @@ The AltaStor backup agent for Windows clients and servers (Windows 10 and Server
 `abr-agent.msi`. It is the machine side of the backup server's inventory source **Windows Client / Server**
 (`abr-core`, `doc/WindowsAgent.md`).
 
-This first stage signs the machine up with the backup server and reports it, with its fixed volumes, every 30
-seconds. File backup and restore follow.
+It signs the machine up with the backup server, reports it with its fixed volumes every 30 seconds, and backs up
+folders when a file-backup job of the server asks for it. Restore follows.
 
 ## How it works
 
@@ -23,6 +23,23 @@ seconds. File backup and restore follow.
   certificate. `http://` is refused unless `ABR_AGENT_ALLOW_HTTP=1` (for a test server only).
 - A server that no longer knows the agent (removed from the inventory) is logged; the agent signs up again once it
   is given a new token.
+
+## File backup
+
+- A run of a file-backup job puts an order into the answer to the agent's next report: the folders, the exclusions
+  and the size of the parts to send.
+- The agent walks the folders and packs them into a POSIX tar (pax) archive as it goes, `C:\Users\a.txt` as
+  `C/Users/a.txt`, with the full UTF-8 path of every entry. It sends the archive in parts of that size (8 MiB) to
+  `/agent/v1/orders/<id>/parts`, each part after a line of JSON with the agent's ID, key and the part's number, so
+  nothing of the backup's size is kept on the machine. A part that fails is sent again, up to six times.
+- At the end it reports to `/agent/v1/orders/<id>/finish` the files and bytes, the archive's size and SHA-256, which
+  the server checks, and what it skipped (the first 200; `agent.log` names all).
+- An exclusion with a backslash is matched against the full path (`C:\Users\*\AppData`), any other against the
+  name (`*.tmp`); `*` and `?` are wildcards, the case does not count.
+- Files are read with the backup privilege and shared with other writers. A file that a program holds for itself
+  (an open Outlook PST, a registry hive) is skipped and named; snapshots with VSS come later. Files that are only in
+  the cloud (OneDrive) are skipped rather than downloaded, and folder junctions are not followed.
+- A stop of the session on the server ends the backup at the agent's next part.
 
 ## Installing
 
@@ -58,7 +75,7 @@ cmake --build build-agent        # build-agent/abr-agent.exe and build-agent/abr
 `-DABR_AGENT_VERSION=26.12.0` sets the version. The backup server offers the MSI for download from
 `ALTASTOR_AGENT_MSI_PATH`, or from `tools/abr-agent/abr-agent.msi` of its installation.
 
-The JSON and the protocol are the same on every system and tested on Linux:
+The JSON, the protocol, the tar archive and the exclusions are the same on every system and tested on Linux:
 
 ```bash
 cmake -S agent -B build-agent-linux -G Ninja && cmake --build build-agent-linux && ctest --test-dir build-agent-linux
@@ -73,6 +90,8 @@ cmake -S agent -B build-agent-linux -G Ninja && cmake --build build-agent-linux 
 | `src/https.cpp` | WinHTTP, the certificate pin |
 | `src/settings.cpp` | the registry settings, the DPAPI-protected identity |
 | `src/machine_info.cpp` | MachineGuid, names, Windows version, fixed volumes |
+| `src/file_backup.cpp` | a file-backup order: the walk, the reading, the parts |
 | `src/protocol.cpp`, `src/json.cpp` | the messages, on any system |
+| `src/tar.cpp`, `src/file_rules.cpp` | the archive's headers and the exclusions, on any system |
 | `installer/abr-agent.wxs` | the MSI |
-| `test/protocol_test.cpp` | tests of the messages |
+| `test/protocol_test.cpp` | tests of the messages, the archive and the exclusions |

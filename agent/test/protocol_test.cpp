@@ -3,10 +3,15 @@
 //
 // The agent's JSON and protocol, on any system: ctest --test-dir build-agent.
 
+#include "file_rules.h"
 #include "json.h"
 #include "protocol.h"
+#include "tar.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <string>
@@ -110,9 +115,99 @@ void thumbprintsAreNormalized() {
     check(normalizeThumbprint(plain.substr(0, 63) + "G").empty(), "not hex");
 }
 
+void ordersAreRead() {
+    const auto orders = parseOrders(R"({"poll_seconds":30,"orders":[
+        {"id":"o1","type":"file-backup","paths":["C:\\Users","D:\\Data"],"excludes":["*.tmp"],"part_bytes":1048576},
+        {"id":"o2","type":"restore","paths":["C:\\"]},
+        {"id":"","type":"file-backup","paths":["C:\\"]},
+        {"id":"o3","type":"file-backup","paths":[]},
+        {"id":"o4","type":"file-backup","paths":["E:\\"],"part_bytes":1}]})");
+    check(orders.size() == 2, "only whole file-backup orders");
+    check(orders[0].id == "o1" && orders[0].paths.size() == 2 && orders[0].paths[1] == "D:\\Data", "order paths");
+    check(orders[0].excludes.size() == 1 && orders[0].excludes[0] == "*.tmp", "order excludes");
+    check(orders[0].partBytes == (1u << 20), "order part size");
+    check(orders[1].partBytes == MIN_PART_BYTES, "part size floor");
+    check(parseOrders(R"({"poll_seconds":30})").empty(), "no orders");
+
+    const std::string preamble = partPreamble("a1", "k1", 7);
+    check(preamble.back() == '\n', "preamble ends the line");
+    const auto header = json::parse(preamble.substr(0, preamble.size() - 1));
+    check(header.stringAt("agent_key") == "k1" && header.numberAt("index") == 7.0, "preamble members");
+
+    BackupReport report;
+    report.completed = true;
+    report.files = 3;
+    report.archiveBytes = 5'000'000'000ULL;
+    report.archiveSha256 = "ab";
+    report.skippedCount = 1;
+    report.skipped.push_back({"C:\\pagefile.sys", "in use"});
+    const auto body = json::parse(finishBody("a1", "k1", report));
+    check(body.stringAt("status") == "completed", "finish status");
+    check(body.numberAt("archive_bytes") == 5'000'000'000.0, "finish large size");
+    check(body.find("skipped")->asArray()[0].stringAt("message") == "in use", "finish skipped");
+}
+
+void exclusionsMatch() {
+    check(wildcardMatch("*.tmp", "Report.TMP"), "extension, any case");
+    check(!wildcardMatch("*.tmp", "report.tmpx"), "whole name");
+    check(wildcardMatch("?emp", "Temp"), "question mark");
+    check(wildcardMatch("*", ""), "star matches nothing");
+    check(wildcardMatch("a*b*c", "aXXbYYc") && !wildcardMatch("a*b*c", "aXXbYY"), "several stars");
+    const std::vector<std::string> patterns{"*.tmp", "C:\\Users\\*\\AppData", "~$*"};
+    check(isExcluded(patterns, "C:\\Users\\anna\\AppData", "AppData"), "path pattern");
+    check(!isExcluded(patterns, "D:\\AppData", "AppData"), "path pattern elsewhere");
+    check(isExcluded(patterns, "C:\\x\\~$Brief.docx", "~$Brief.docx"), "name pattern");
+    check(!isExcluded(patterns, "C:\\x\\Brief.docx", "Brief.docx"), "kept");
+}
+
+unsigned headerSum(const std::string& block) {
+    unsigned sum = 0;
+    for (std::size_t i = 0; i < tar::BLOCK; ++i) {
+        sum += (i >= 148 && i < 156) ? ' ' : static_cast<unsigned char>(block[i]);
+    }
+    return sum;
+}
+
+void tarHeadersAreWellFormed() {
+    check(tar::entryName("C:\\Users\\anna\\a.txt") == "C/Users/anna/a.txt", "entry name");
+    check(tar::entryName("C:\\") == "C", "drive root");
+    const std::string longName = "C/" + std::string(150, 'x') + "/\xc3\xa4.txt";
+    const std::string header = tar::fileHeader(longName, 10'000'000'000ULL, 1'700'000'000);
+    check(header.size() % tar::BLOCK == 0, "whole blocks");
+    check(header[156] == 'x' && header[tar::BLOCK * (header.size() / tar::BLOCK - 1) + 156] == '0', "pax then file");
+    const std::string records = header.substr(tar::BLOCK, header.find('\0', tar::BLOCK) - tar::BLOCK);
+    check(records.find(" path=" + longName + "\n") != std::string::npos, "pax path");
+    check(records.find(" size=10000000000\n") != std::string::npos, "pax size");
+    // Each record's length counts itself
+    std::size_t at = 0;
+    while (at < records.size()) {
+        const std::size_t length = std::strtoul(records.c_str() + at, nullptr, 10);
+        check(length > 0 && records[at + length - 1] == '\n', "pax record length");
+        at += length ? length : records.size();
+    }
+    const std::string last = header.substr(header.size() - tar::BLOCK);
+    check(std::strtoul(last.c_str() + 148, nullptr, 8) == headerSum(last), "checksum");
+    check(std::string(last.c_str() + 257, 5) == "ustar", "magic");
+    check(tar::padding(1).size() == 511 && tar::padding(512).empty(), "padding");
+    check(tar::folderHeader("C/Users", 0).size() == 3 * tar::BLOCK, "folder header");
+    check(tar::end() == std::string(1024, '\0'), "end");
+
+    // ABR_TAR_SAMPLE=<file> writes a small archive, for a check with another tar
+    if (const char* sample = std::getenv("ABR_TAR_SAMPLE")) {
+        std::ofstream out(sample, std::ios::binary);
+        out << tar::folderHeader("C/Data", 1'700'000'000);
+        const std::string text = "hello";
+        out << tar::fileHeader(longName, text.size(), 1'700'000'000) << text << tar::padding(text.size());
+        out << tar::end();
+    }
+}
+
 } // namespace
 
 int main() {
+    ordersAreRead();
+    exclusionsMatch();
+    tarHeadersAreWellFormed();
     jsonRoundTrips();
     bodiesCarryTheMachine();
     answersAreRead();

@@ -41,6 +41,37 @@ struct Registration {
 };
 
 // The server's limits on a poll interval it answers: anything outside is taken as the nearest bound.
+// A file backup the server asks for in the answer to a report.
+struct BackupOrder {
+    std::string id;
+    std::vector<std::string> paths;    // "C:\Users"
+    std::vector<std::string> excludes; // "*.tmp", "C:\Users\*\AppData"
+    std::size_t partBytes = 0;
+};
+
+// What the agent says when it is done with an order.
+struct SkippedEntry {
+    std::string path;
+    std::string message;
+};
+
+struct BackupReport {
+    bool completed = false;
+    std::string message;
+    std::uint64_t files = 0;
+    std::uint64_t folders = 0;
+    std::uint64_t bytes = 0;
+    std::uint64_t skippedCount = 0;
+    std::vector<SkippedEntry> skipped; // the first MAX_REPORTED_SKIPPED
+    std::uint64_t archiveBytes = 0;
+    std::string archiveSha256; // lower-case hex
+};
+
+constexpr std::size_t DEFAULT_PART_BYTES = 8u << 20;
+constexpr std::size_t MIN_PART_BYTES = 64u << 10;
+constexpr std::size_t MAX_PART_BYTES = 32u << 20;
+constexpr std::size_t MAX_REPORTED_SKIPPED = 200;
+
 constexpr int MIN_POLL_SECONDS = 5;
 constexpr int MAX_POLL_SECONDS = 3600;
 constexpr int DEFAULT_POLL_SECONDS = 30;
@@ -63,5 +94,12 @@ std::string errorMessage(const std::string& body);
 // A SHA-256 fingerprint as the server shows it ("AB:CD:..."), or as typed, in upper-case hex without separators;
 // empty when it is not 64 hex digits.
 std::string normalizeThumbprint(const std::string& text);
+
+// The file-backup orders in the answer to a report; an order of another type, or one without an ID or a path, is
+// left out.
+std::vector<BackupOrder> parseOrders(const std::string& body);
+// The line a part of an archive starts with: JSON with the agent's ID and key and the part's index, then a newline.
+std::string partPreamble(const std::string& agentId, const std::string& agentKey, std::uint64_t index);
+std::string finishBody(const std::string& agentId, const std::string& agentKey, const BackupReport& report);
 
 } // namespace abr::agent

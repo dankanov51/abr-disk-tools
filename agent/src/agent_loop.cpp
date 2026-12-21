@@ -3,6 +3,7 @@
 
 #include "agent_loop.h"
 
+#include "file_backup.h"
 #include "https.h"
 #include "machine_info.h"
 #include "protocol.h"
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <vector>
 
 namespace abr::agent {
 
@@ -24,6 +26,9 @@ enum class Outcome { Ok, Retry, NeedsSignUp };
 struct Step {
     Outcome outcome;
     int waitSeconds;
+    // The orders the answer to the report held, with the identity to carry them out under
+    std::vector<BackupOrder> orders = {};
+    std::optional<Identity> identity = std::nullopt;
 };
 
 // The identity to report with: a new one when the settings hold a registration token (a first installation, or one
@@ -69,7 +74,7 @@ Step reportOnce() {
     const HttpResponse response =
         client.postJson("/agent/v1/heartbeat", heartbeatBody(identity->agentId, identity->agentKey, machine));
     if (response.status == 200) {
-        return {Outcome::Ok, parsePollSeconds(response.body)};
+        return {Outcome::Ok, parsePollSeconds(response.body), parseOrders(response.body), identity};
     }
     if (response.status == 401 && errorCode(response.body) == "agent_unauthorized") {
         logLine("The server no longer knows this agent (removed from the inventory, or signed up again elsewhere). "
@@ -102,6 +107,17 @@ void runAgent(HANDLE stopEvent) {
             forgetIdentity();
         }
         int waitSeconds = step.waitSeconds;
+        if (!step.orders.empty() && step.identity) {
+            const HttpsClient client(step.identity->serverUrl, step.identity->thumbprint);
+            for (const auto& order : step.orders) {
+                if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
+                    break;
+                }
+                runBackupOrder(client, *step.identity, order, stopEvent);
+            }
+            // Report again soon: the server may have more for the agent, and it sees that it is back
+            waitSeconds = std::min(waitSeconds, MIN_POLL_SECONDS);
+        }
         if (step.outcome == Outcome::Ok) {
             if (!reported) {
                 logLine("Reporting to the backup server every " + std::to_string(waitSeconds) + " seconds.");

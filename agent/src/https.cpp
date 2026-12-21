@@ -17,6 +17,8 @@ namespace abr::agent {
 namespace {
 
 constexpr int TIMEOUT_MS = 30'000;
+// Sending a part of a backup archive and waiting for the answer may take longer on a slow line.
+constexpr int TRANSFER_TIMEOUT_MS = 300'000;
 
 struct HandleCloser {
     void operator()(HINTERNET handle) const {
@@ -66,6 +68,10 @@ HttpsClient::HttpsClient(std::string serverUrl, std::string thumbprint)
     : serverUrl_(std::move(serverUrl)), thumbprint_(std::move(thumbprint)) {}
 
 HttpResponse HttpsClient::postJson(const std::string& path, const std::string& body) const {
+    return post(path, "application/json", body);
+}
+
+HttpResponse HttpsClient::post(const std::string& path, const std::string& contentType, const std::string& body) const {
     const std::wstring url = widen(serverUrl_);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof parts;
@@ -91,7 +97,7 @@ HttpResponse HttpsClient::postJson(const std::string& path, const std::string& b
     if (!session) {
         fail("cannot start WinHTTP");
     }
-    WinHttpSetTimeouts(session.get(), TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS);
+    WinHttpSetTimeouts(session.get(), TIMEOUT_MS, TIMEOUT_MS, TRANSFER_TIMEOUT_MS, TRANSFER_TIMEOUT_MS);
 
     Handle connection(WinHttpConnect(session.get(), host, parts.nPort, 0));
     if (!connection) {
@@ -111,8 +117,8 @@ HttpResponse HttpsClient::postJson(const std::string& path, const std::string& b
         }
     }
 
-    const wchar_t* headers = L"Content-Type: application/json\r\nAccept: application/json\r\n";
-    if (!WinHttpSendRequest(request.get(), headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0,
+    const std::wstring headers = L"Content-Type: " + widen(contentType) + L"\r\nAccept: application/json\r\n";
+    if (!WinHttpSendRequest(request.get(), headers.c_str(), static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0,
                             static_cast<DWORD>(body.size()), 0)) {
         fail("cannot connect to " + serverUrl_);
     }

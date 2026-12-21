@@ -34,6 +34,8 @@ public:
     // POSTs a JSON body to path and answers the response; throws ConnectionError when there is none, or when the
     // server's certificate is refused.
     HttpResponse postJson(const std::string& path, const std::string& body) const;
+    // The same with a body of another type, such as a part of a backup archive.
+    HttpResponse post(const std::string& path, const std::string& contentType, const std::string& body) const;
 
 private:
     std::string serverUrl_;

@@ -20,8 +20,14 @@ cherry-pick.
   console gives (MSI properties `SERVER`, `TOKEN`, `THUMBPRINT`, or
   `abr-agent register`), keeps its key encrypted with DPAPI in
   `%ProgramData%\AltaStor\Agent`, and reports its machine and volumes over
-  HTTPS, pinning the server's certificate. Backup and restore follow. It
-  builds on its own, without vcpkg; see [agent/README.md](agent/README.md).
+  HTTPS, pinning the server's certificate. It builds on its own, without
+  vcpkg; see [agent/README.md](agent/README.md).
+
+- `abr-agent` 1.1.0 backs up folders when a file-backup job of the server asks
+  for it in the answer to a report: it packs them into a tar (pax) archive as
+  it reads them and sends it to the server in parts of 8 MiB, leaving out what
+  the job's exclusions name, and reports the files, the archive's SHA-256 and
+  what it could not read. Restore follows.
 
 - `abr-vhdx-tool restore --block-size BYTES` gives a dynamic disk that the
   restore creates the block size of its source. With the default of 32 MiB

@@ -15,7 +15,7 @@
 # On Linux without a toolchain file it builds and runs the tests of the parts
 # that are not Windows: ctest --test-dir build-agent.
 #
-#   ABR_AGENT_VERSION   the version, 1.0.0 by default; the MSI's ProductVersion
+#   ABR_AGENT_VERSION   the version, 1.1.0 by default; the MSI's ProductVersion
 #                       takes its first three numbers
 cmake_minimum_required(VERSION 3.20)
 
@@ -23,7 +23,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{ABR_AGENT_TOOLCHAIN})
     set(CMAKE_TOOLCHAIN_FILE "$ENV{ABR_AGENT_TOOLCHAIN}")
 endif()
 
-set(ABR_AGENT_VERSION "1.0.0" CACHE STRING "Version of abr-agent and its MSI")
+set(ABR_AGENT_VERSION "1.1.0" CACHE STRING "Version of abr-agent and its MSI")
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" ABR_AGENT_MSI_VERSION "${ABR_AGENT_VERSION}")
 if(NOT ABR_AGENT_MSI_VERSION)
     message(FATAL_ERROR "ABR_AGENT_VERSION=${ABR_AGENT_VERSION} does not start with three numbers.")
@@ -37,8 +37,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 configure_file(src/version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" @ONLY)
 
-# What is the same on every system: the JSON and the protocol.
-add_library(abr-agent-protocol STATIC src/json.cpp src/protocol.cpp)
+# What is the same on every system: the JSON, the protocol, the tar archive and the exclusions.
+add_library(abr-agent-protocol STATIC src/json.cpp src/protocol.cpp src/tar.cpp src/file_rules.cpp)
 target_include_directories(abr-agent-protocol PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(MSVC)
     target_compile_options(abr-agent-protocol PUBLIC /W4 /utf-8)
@@ -61,12 +61,13 @@ enable_language(RC)
 add_executable(abr-agent
     src/main.cpp
     src/agent_loop.cpp
+    src/file_backup.cpp
     src/https.cpp
     src/machine_info.cpp
     src/settings.cpp
     src/windows_util.cpp
     src/abr-agent.rc)
-target_link_libraries(abr-agent PRIVATE abr-agent-protocol winhttp crypt32 advapi32 shell32 ole32)
+target_link_libraries(abr-agent PRIVATE abr-agent-protocol winhttp crypt32 advapi32 shell32 ole32 bcrypt)
 target_compile_definitions(abr-agent PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 if(MINGW)
     # wmain, and no MinGW runtime DLLs to ship beside the service.
