@@ -47,7 +47,17 @@ struct BackupOrder {
     std::vector<std::string> paths;    // "C:\Users"
     std::vector<std::string> excludes; // "*.tmp", "C:\Users\*\AppData"
     std::size_t partBytes = 0;
+    // "full", "incremental" or "differential" of a job whose backups build on each other: the archive then ends with
+    // the list of what changed. Empty for a job that makes a full backup every time.
+    std::string mode;
+    // The index of the backup that this one builds on (base_index.h), to fetch from the server; no SHA-256: none.
+    std::uint64_t baseSize = 0;
+    std::string baseSha256;
 };
+
+// The last entry of an archive whose order has a mode: a line "R<tab>name" for each file and folder that is gone since
+// the base, and "I<tab>name" for each file whose copy is not whole.
+constexpr const char* CHANGES_NAME = ".abr-changes";
 
 // What the agent says when it is done with an order.
 struct SkippedEntry {
@@ -63,6 +73,9 @@ struct BackupReport {
     std::uint64_t bytes = 0;
     std::uint64_t skippedCount = 0;
     std::vector<SkippedEntry> skipped; // the first MAX_REPORTED_SKIPPED
+    bool usedBase = false; // the archive holds only what changed since the order's base
+    std::uint64_t unchanged = 0;
+    std::uint64_t removed = 0;
     std::uint64_t archiveBytes = 0;
     std::string archiveSha256; // lower-case hex
 };
@@ -122,6 +135,8 @@ std::string normalizeThumbprint(const std::string& text);
 std::vector<BackupOrder> parseOrders(const std::string& body);
 // The line a part of an archive starts with: JSON with the agent's ID and key and the part's index, then a newline.
 std::string partPreamble(const std::string& agentId, const std::string& agentKey, std::uint64_t index);
+// POST /agent/v1/orders/<id>/base: the next part of the index of the order's base, from offset.
+std::string baseBody(const std::string& agentId, const std::string& agentKey, std::uint64_t offset);
 std::string finishBody(const std::string& agentId, const std::string& agentKey, const BackupReport& report);
 
 // The restore orders in the answer to a report; one without an ID or a SHA-256 is left out.

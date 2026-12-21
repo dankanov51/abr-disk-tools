@@ -145,6 +145,12 @@ std::vector<BackupOrder> parseOrders(const std::string& body) {
         }
         const double part = item.numberAt("part_bytes").value_or(double(DEFAULT_PART_BYTES));
         order.partBytes = static_cast<std::size_t>(std::clamp(part, double(MIN_PART_BYTES), double(MAX_PART_BYTES)));
+        order.mode = item.stringAt("mode").value_or("");
+        if (const json::Value* base = item.find("base")) {
+            const double size = base->numberAt("size").value_or(0);
+            order.baseSize = size > 0 ? static_cast<std::uint64_t>(size) : 0;
+            order.baseSha256 = base->stringAt("sha256").value_or("");
+        }
         if (!order.id.empty() && !order.paths.empty()) {
             found.push_back(std::move(order));
         }
@@ -155,6 +161,11 @@ std::vector<BackupOrder> parseOrders(const std::string& body) {
 std::string partPreamble(const std::string& agentId, const std::string& agentKey, std::uint64_t index) {
     const json::Object header{{"agent_id", agentId}, {"agent_key", agentKey}, {"index", index}};
     return json::write(json::Value(header)) + "\n";
+}
+
+std::string baseBody(const std::string& agentId, const std::string& agentKey, std::uint64_t offset) {
+    const json::Object body{{"agent_id", agentId}, {"agent_key", agentKey}, {"offset", offset}};
+    return json::write(json::Value(body));
 }
 
 std::string finishBody(const std::string& agentId, const std::string& agentKey, const BackupReport& report) {
@@ -172,6 +183,9 @@ std::string finishBody(const std::string& agentId, const std::string& agentKey, 
         {"bytes", report.bytes},
         {"skipped_count", report.skippedCount},
         {"skipped", std::move(skipped)},
+        {"used_base", report.usedBase},
+        {"unchanged", report.unchanged},
+        {"removed", report.removed},
         {"archive_bytes", report.archiveBytes},
         {"archive_sha256", report.archiveSha256},
     };

@@ -3,6 +3,7 @@
 //
 // The agent's JSON and protocol, on any system: ctest --test-dir build-agent.
 
+#include "base_index.h"
 #include "file_rules.h"
 #include "json.h"
 #include "protocol.h"
@@ -131,6 +132,13 @@ void ordersAreRead() {
     check(orders[1].partBytes == MIN_PART_BYTES, "part size floor");
     check(parseOrders(R"({"poll_seconds":30})").empty(), "no orders");
 
+    check(orders[0].mode.empty() && orders[0].baseSha256.empty(), "an order without a mode or a base");
+    const auto building = parseOrders(R"({"orders":[{"id":"o5","type":"file-backup","paths":["C:\\Users"],
+        "mode":"incremental","base":{"size":5000000000,"sha256":"abc"}}]})");
+    check(building.size() == 1 && building[0].mode == "incremental", "an incremental order");
+    check(building[0].baseSize == 5'000'000'000ULL && building[0].baseSha256 == "abc", "its base");
+    check(json::parse(baseBody("a1", "k1", 9)).numberAt("offset") == 9.0, "base offset");
+
     const std::string preamble = partPreamble("a1", "k1", 7);
     check(preamble.back() == '\n', "preamble ends the line");
     const auto header = json::parse(preamble.substr(0, preamble.size() - 1));
@@ -142,10 +150,13 @@ void ordersAreRead() {
     report.archiveBytes = 5'000'000'000ULL;
     report.archiveSha256 = "ab";
     report.skippedCount = 1;
+    report.usedBase = true;
+    report.unchanged = 12;
     report.skipped.push_back({"C:\\pagefile.sys", "in use"});
     const auto body = json::parse(finishBody("a1", "k1", report));
     check(body.stringAt("status") == "completed", "finish status");
     check(body.numberAt("archive_bytes") == 5'000'000'000.0, "finish large size");
+    check(body.find("used_base")->asBool() && body.numberAt("unchanged") == 12.0, "finish base");
     check(body.find("skipped")->asArray()[0].stringAt("message") == "in use", "finish skipped");
 }
 
@@ -290,7 +301,52 @@ void restorePathsAreChecked() {
     check(!tar::windowsPath("", ""), "an empty name is refused");
 }
 
+void timesKeepTheirFraction() {
+    check(tar::timeText(1700000000, 0) == "1700000000", "whole seconds");
+    check(tar::timeText(1700000000, 1234567) == "1700000000.1234567", "100 ns steps");
+    check(tar::timeText(1700000000, 50) == "1700000000.0000050", "small fraction");
+    check(tar::timeText(-6, 7'500'000) == "-5.2500000", "before 1970");
+    const std::pair<std::int64_t, std::uint32_t> times[] = {{1700000000, 1234567}, {-6, 7'500'000}, {-7, 0}, {0, 1}, {-1, 9'999'999}};
+    for (const auto& [seconds, ticks] : times) {
+        Collected found;
+        tar::Reader reader(found);
+        const std::string archive = tar::folderHeader("C/Users", seconds, ticks) +
+                                    tar::fileHeader("C/a.txt", 0, seconds, ticks) + tar::end();
+        reader.feed(archive.data(), archive.size());
+        check(found.entries.size() == 2, "two entries with a fraction");
+        for (const auto& entry : found.entries) {
+            check(entry.mtime == seconds && entry.mtimeTicks == ticks,
+                  "the time " + tar::timeText(seconds, ticks) + " comes back whole");
+        }
+    }
+}
+
+void changesAreFound() {
+    BaseIndex base("f\t5\t1700000000.1234567\tC/Data/a.txt\n"
+                   "d\t\t\tC/Data\n"
+                   "d\t\t\tC/Data/locked\n"
+                   "f\t1\t1\tC/Data/locked/x\n"
+                   "f\t1\t1\tC/Data/locked file\n"
+                   "f\t9\t2\tC/Data/open.pst\n"
+                   "f\t0\t?\tC/Data/part.bin\n"
+                   "d\t\t\tC/Data/was a folder\n");
+    base.keep("C/Data");
+    check(base.unchanged("C/Data/a.txt", 5, "1700000000.1234567"), "the same size and time");
+    check(!base.unchanged("C/Data/a.txt", 6, "1700000000.1234567"), "another size");
+    check(!base.unchanged("C/Data/a.txt", 5, "1700000000.1234568"), "another time");
+    check(!base.unchanged("C/Data/part.bin", 0, "1"), "a copy that was not whole is taken again");
+    check(!base.unchanged("C/Data/new.txt", 5, "1"), "a new file");
+    check(!base.unchanged("C/Data/was a folder", 0, ""), "a folder that became a file");
+    base.keepTree("C/Data/locked");
+    base.keep("C/Data/open.pst");
+    check(base.gone() == std::vector<std::string>{"C/Data/locked file"}, "only what nothing asked for is gone");
+    check(BaseIndex("").gone().empty(), "an empty index");
+    check(throws([] { BaseIndex("f\t5\tC/a.txt\n"); }), "a line that is not an entry is refused");
+}
+
 int main() {
+    timesKeepTheirFraction();
+    changesAreFound();
     ordersAreRead();
     exclusionsMatch();
     tarHeadersAreWellFormed();

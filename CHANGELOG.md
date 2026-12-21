@@ -29,6 +29,11 @@ cherry-pick.
   the job's exclusions name, and reports the files, the archive's SHA-256 and
   what it could not read.
 
+- `abr-agent` 1.3.0 makes incremental and differential file backups: it
+  fetches the index of the backup that the server's order builds on, sends only
+  the files whose size or time changed since, and lists what is gone in the
+  archive's last entry. File times travel and are restored to 100 ns.
+
 - `abr-agent` 1.2.0 restores files when the server asks for it: it fetches
   the archive of the files to restore in parts, checks its SHA-256, and
   writes each file where it was or below a folder, under a temporary name
