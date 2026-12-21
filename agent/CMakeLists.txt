@@ -8,7 +8,8 @@
 # manager), so it builds on its own, without vcpkg and the submodules:
 #
 #   cmake -S agent -B build-agent -G Ninja \
-#         -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
+#         -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/mingw-w64-x86_64.cmake"   (a full path:
+#         CMake looks for a relative one beside agent/, not here)
 #   cmake --build build-agent                # abr-agent.exe, abr-agent.msi
 #
 # On Linux without a toolchain file it builds and runs the tests of the parts

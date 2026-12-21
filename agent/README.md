@@ -50,8 +50,8 @@ It needs nothing but Windows itself (WinHTTP, DPAPI, the service control manager
 the submodules. Cross built on Linux with MinGW-w64 (the UCRT toolchain of the top-level README) and wixl:
 
 ```bash
-sudo apt install g++-mingw-w64-ucrt64 wixl msitools
-cmake -S agent -B build-agent -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake -DCMAKE_BUILD_TYPE=Release
+sudo apt install cmake ninja-build g++-mingw-w64-ucrt64 wixl msitools
+cmake -S agent -B build-agent -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/mingw-w64-x86_64.cmake" -DCMAKE_BUILD_TYPE=Release
 cmake --build build-agent        # build-agent/abr-agent.exe and build-agent/abr-agent.msi
 ```
 
