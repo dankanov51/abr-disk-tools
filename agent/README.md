@@ -41,6 +41,20 @@ folders when a file-backup job of the server asks for it. Restore follows.
   the cloud (OneDrive) are skipped rather than downloaded, and folder junctions are not followed.
 - A stop of the session on the server ends the backup at the agent's next part.
 
+## Restoring files
+
+- A restore order in the answer to a report names the archive to fetch (its size and SHA-256), the folder to
+  restore below, if any, and whether files that are there are replaced.
+- The agent fetches the archive from `/agent/v1/restores/<id>/data` in parts of 8 MiB and reads it as it comes:
+  `C/Users/a.txt` goes to `C:\Users\a.txt`, or to `D:\Restore\C\Users\a.txt` below the folder `D:\Restore`. A
+  name that is not a path on a drive (`..`, no drive letter, a character Windows does not take) is refused.
+- Each file is written as `<name>.abr-restore` beside its place and moved there once whole, with its time from the
+  backup, so a broken transfer leaves no half file. It takes the permissions of its folder. With the restore
+  privilege the agent writes whatever the folders' permissions.
+- A file that is there is left as it is and named in the report, unless the order says to replace it; a file another
+  program holds open cannot be replaced and is named too.
+- At the end the agent checks the archive's SHA-256 and reports to `/agent/v1/restores/<id>/finish`.
+
 ## Installing
 
 **Inventory, Windows Client / Server, Download agent** in the console downloads an `abr-agent.msi` with the server,
@@ -91,7 +105,8 @@ cmake -S agent -B build-agent-linux -G Ninja && cmake --build build-agent-linux 
 | `src/settings.cpp` | the registry settings, the DPAPI-protected identity |
 | `src/machine_info.cpp` | MachineGuid, names, Windows version, fixed volumes |
 | `src/file_backup.cpp` | a file-backup order: the walk, the reading, the parts |
+| `src/file_restore.cpp` | a restore order: the parts, the files written in place |
 | `src/protocol.cpp`, `src/json.cpp` | the messages, on any system |
-| `src/tar.cpp`, `src/file_rules.cpp` | the archive's headers and the exclusions, on any system |
+| `src/tar.cpp`, `src/file_rules.cpp` | the archive's headers and reading, restore paths and the exclusions, on any system |
 | `installer/abr-agent.wxs` | the MSI |
 | `test/protocol_test.cpp` | tests of the messages, the archive and the exclusions |

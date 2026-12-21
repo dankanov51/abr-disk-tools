@@ -4,6 +4,7 @@
 #include "agent_loop.h"
 
 #include "file_backup.h"
+#include "file_restore.h"
 #include "https.h"
 #include "machine_info.h"
 #include "protocol.h"
@@ -28,6 +29,7 @@ struct Step {
     int waitSeconds;
     // The orders the answer to the report held, with the identity to carry them out under
     std::vector<BackupOrder> orders = {};
+    std::vector<RestoreOrder> restores = {};
     std::optional<Identity> identity = std::nullopt;
 };
 
@@ -74,7 +76,8 @@ Step reportOnce() {
     const HttpResponse response =
         client.postJson("/agent/v1/heartbeat", heartbeatBody(identity->agentId, identity->agentKey, machine));
     if (response.status == 200) {
-        return {Outcome::Ok, parsePollSeconds(response.body), parseOrders(response.body), identity};
+        return {Outcome::Ok, parsePollSeconds(response.body), parseOrders(response.body),
+                parseRestoreOrders(response.body), identity};
     }
     if (response.status == 401 && errorCode(response.body) == "agent_unauthorized") {
         logLine("The server no longer knows this agent (removed from the inventory, or signed up again elsewhere). "
@@ -107,8 +110,15 @@ void runAgent(HANDLE stopEvent) {
             forgetIdentity();
         }
         int waitSeconds = step.waitSeconds;
-        if (!step.orders.empty() && step.identity) {
+        if ((!step.orders.empty() || !step.restores.empty()) && step.identity) {
             const HttpsClient client(step.identity->serverUrl, step.identity->thumbprint);
+            // Restores first: someone is waiting for their files
+            for (const auto& order : step.restores) {
+                if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
+                    break;
+                }
+                runRestoreOrder(client, *step.identity, order, stopEvent);
+            }
             for (const auto& order : step.orders) {
                 if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
                     break;

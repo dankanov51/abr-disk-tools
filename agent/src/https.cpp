@@ -71,7 +71,8 @@ HttpResponse HttpsClient::postJson(const std::string& path, const std::string& b
     return post(path, "application/json", body);
 }
 
-HttpResponse HttpsClient::post(const std::string& path, const std::string& contentType, const std::string& body) const {
+HttpResponse HttpsClient::post(const std::string& path, const std::string& contentType, const std::string& body,
+                               std::size_t maxResponseBytes) const {
     const std::wstring url = widen(serverUrl_);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof parts;
@@ -159,7 +160,7 @@ HttpResponse HttpsClient::post(const std::string& path, const std::string& conte
             fail("the answer from " + serverUrl_ + " broke off");
         }
         response.body.append(chunk.data(), read);
-        if (response.body.size() > (1u << 20)) {
+        if (response.body.size() > maxResponseBytes) {
             throw ConnectionError("the answer from " + serverUrl_ + " is too large");
         }
     }

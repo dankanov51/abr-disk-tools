@@ -4,10 +4,9 @@
 #include "file_backup.h"
 
 #include "file_rules.h"
+#include "sha256.h"
 #include "tar.h"
 #include "windows_util.h"
-
-#include <bcrypt.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -32,45 +31,6 @@ struct OrderCancelled : std::runtime_error {
 
 struct ServiceStopping : std::runtime_error {
     using std::runtime_error::runtime_error;
-};
-
-class Sha256 {
-public:
-    Sha256() {
-        if (BCryptOpenAlgorithmProvider(&algorithm_, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0 ||
-            BCryptCreateHash(algorithm_, &hash_, nullptr, 0, nullptr, 0, 0) != 0) {
-            throw std::runtime_error("cannot start SHA-256");
-        }
-    }
-    ~Sha256() {
-        if (hash_) {
-            BCryptDestroyHash(hash_);
-        }
-        if (algorithm_) {
-            BCryptCloseAlgorithmProvider(algorithm_, 0);
-        }
-    }
-    Sha256(const Sha256&) = delete;
-    Sha256& operator=(const Sha256&) = delete;
-
-    void update(const char* data, std::size_t size) {
-        BCryptHashData(hash_, reinterpret_cast<PUCHAR>(const_cast<char*>(data)), static_cast<ULONG>(size), 0);
-    }
-    std::string hex() {
-        unsigned char digest[32];
-        BCryptFinishHash(hash_, digest, sizeof digest, 0);
-        std::string out;
-        char pair[3];
-        for (const unsigned char byte : digest) {
-            std::snprintf(pair, sizeof pair, "%02x", byte);
-            out += pair;
-        }
-        return out;
-    }
-
-private:
-    BCRYPT_ALG_HANDLE algorithm_ = nullptr;
-    BCRYPT_HASH_HANDLE hash_ = nullptr;
 };
 
 // The archive on its way to the server: bytes are gathered into parts of the order's size and sent in order.

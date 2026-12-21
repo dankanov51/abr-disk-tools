@@ -178,4 +178,66 @@ std::string finishBody(const std::string& agentId, const std::string& agentKey, 
     return json::write(json::Value(std::move(body)));
 }
 
+std::vector<RestoreOrder> parseRestoreOrders(const std::string& body) {
+    std::vector<RestoreOrder> found;
+    const auto value = tryParse(body);
+    const json::Value* orders = value ? value->find("orders") : nullptr;
+    if (orders == nullptr || !orders->isArray()) {
+        return found;
+    }
+    for (const auto& item : orders->asArray()) {
+        if (item.stringAt("type").value_or("") != "file-restore") {
+            continue;
+        }
+        RestoreOrder order;
+        order.id = item.stringAt("id").value_or("");
+        order.sha256 = item.stringAt("sha256").value_or("");
+        order.targetFolder = item.stringAt("target_folder").value_or("");
+        const double size = item.numberAt("size").value_or(0);
+        order.size = size > 0 ? static_cast<std::uint64_t>(size) : 0;
+        const json::Value* overwrite = item.find("overwrite");
+        order.overwrite = overwrite != nullptr && overwrite->isBool() && overwrite->asBool();
+        const double part = item.numberAt("part_bytes").value_or(double(DEFAULT_PART_BYTES));
+        order.partBytes = static_cast<std::size_t>(std::clamp(part, double(MIN_PART_BYTES), double(MAX_PART_BYTES)));
+        if (!order.id.empty() && order.sha256.size() == 64) {
+            found.push_back(std::move(order));
+        }
+    }
+    return found;
+}
+
+std::string restoreDataBody(const std::string& agentId, const std::string& agentKey, std::uint64_t offset) {
+    const json::Object body{{"agent_id", agentId}, {"agent_key", agentKey}, {"offset", offset}};
+    return json::write(json::Value(body));
+}
+
+namespace {
+
+json::Array entries(const std::vector<SkippedEntry>& list) {
+    json::Array out;
+    for (const auto& entry : list) {
+        out.emplace_back(json::Object{{"path", entry.path}, {"message", entry.message}});
+    }
+    return out;
+}
+
+} // namespace
+
+std::string restoreFinishBody(const std::string& agentId, const std::string& agentKey, const RestoreReport& report) {
+    json::Object body{
+        {"agent_id", agentId},
+        {"agent_key", agentKey},
+        {"status", report.completed ? "completed" : "failed"},
+        {"message", report.message},
+        {"files", report.files},
+        {"folders", report.folders},
+        {"bytes", report.bytes},
+        {"existing_count", report.existingCount},
+        {"existing", entries(report.existing)},
+        {"failed_count", report.failedCount},
+        {"failed", entries(report.failed)},
+    };
+    return json::write(json::Value(std::move(body)));
+}
+
 } // namespace abr::agent

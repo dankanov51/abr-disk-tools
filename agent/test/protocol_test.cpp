@@ -8,6 +8,7 @@
 #include "protocol.h"
 #include "tar.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +16,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace abr::agent;
 
@@ -204,10 +206,97 @@ void tarHeadersAreWellFormed() {
 
 } // namespace
 
+void restoreOrdersAreRead() {
+    const std::string sha(64, 'a');
+    const auto orders = parseRestoreOrders(
+        R"({"orders":[{"id":"b1","type":"file-backup","paths":["C:\\Data"]},)"
+        R"({"id":"r1","type":"file-restore","size":10240,"sha256":")" + sha +
+        R"(","target_folder":"D:\\Restore","overwrite":true,"part_bytes":1},)"
+        R"({"id":"r2","type":"file-restore","size":1,"sha256":")" + sha + R"(","target_folder":null},)"
+        R"({"id":"r3","type":"file-restore","sha256":"short"}]})");
+    check(orders.size() == 2, "two restore orders, the backup and the broken one left out");
+    if (orders.size() == 2) {
+        check(orders[0].id == "r1" && orders[0].size == 10240, "restore id and size");
+        check(orders[0].targetFolder == "D:\\Restore" && orders[0].overwrite, "target folder and overwrite");
+        check(orders[0].partBytes == MIN_PART_BYTES, "part size within bounds");
+        check(orders[1].targetFolder.empty() && !orders[1].overwrite, "original places, no overwrite");
+    }
+    check(parseOrders(R"({"orders":[{"id":"r1","type":"file-restore","sha256":")" + sha + R"("}]})").empty(),
+          "a backup reader leaves restores out");
+    const auto data = json::parse(restoreDataBody("a", "k", 8388608));
+    check(data.numberAt("offset") == 8388608.0 && data.stringAt("agent_key") == std::string("k"), "data body");
+    RestoreReport report;
+    report.completed = true;
+    report.files = 3;
+    report.existingCount = 1;
+    report.existing.push_back({"C:\\a.txt", ""});
+    const auto finish = json::parse(restoreFinishBody("a", "k", report));
+    check(finish.stringAt("status") == std::string("completed"), "restore status");
+    check(finish.numberAt("existing_count") == 1.0 && finish.find("existing")->asArray().size() == 1, "existing");
+}
+
+struct Collected : tar::Handler {
+    std::vector<tar::Entry> entries;
+    std::vector<std::string> contents;
+    int ends = 0;
+    void begin(const tar::Entry& entry) override {
+        entries.push_back(entry);
+        contents.emplace_back();
+    }
+    void data(const char* bytes, std::size_t size) override { contents.back().append(bytes, size); }
+    void end() override { ++ends; }
+};
+
+void tarArchivesAreRead() {
+    const std::string longName = "C/" + std::string(150, 'x') + "/\xc3\xa9t\xc3\xa9.txt";
+    std::string archive = tar::folderHeader("C/Users", 1700000000);
+    archive += tar::fileHeader("C/Users/a.txt", 5, 1700000001) + "hello" + tar::padding(5);
+    archive += tar::fileHeader(longName, 0, 1700000002);
+    archive += tar::fileHeader("D/big.bin", 1500, 1700000003) + std::string(1500, 'z') + tar::padding(1500);
+    archive += tar::end();
+    // Fed in pieces of every size, the archive reads the same
+    for (const std::size_t piece : {std::size_t(1), std::size_t(7), std::size_t(512), std::size_t(100000)}) {
+        Collected found;
+        tar::Reader reader(found);
+        for (std::size_t at = 0; at < archive.size(); at += piece) {
+            reader.feed(archive.data() + at, std::min(piece, archive.size() - at));
+        }
+        const std::string label = " (pieces of " + std::to_string(piece) + ")";
+        check(reader.finished(), "the end blocks are seen" + label);
+        check(found.entries.size() == 4 && found.ends == 4, "four entries" + label);
+        if (found.entries.size() == 4) {
+            check(found.entries[0].name == "C/Users" && found.entries[0].type == '5', "a folder" + label);
+            check(found.entries[1].name == "C/Users/a.txt" && found.contents[1] == "hello", "a file" + label);
+            check(found.entries[1].mtime == 1700000001, "its time" + label);
+            check(found.entries[2].name == longName && found.entries[2].size == 0, "a long UTF-8 name" + label);
+            check(found.contents[3] == std::string(1500, 'z'), "a file of several blocks" + label);
+        }
+    }
+    Collected broken;
+    tar::Reader reader(broken);
+    std::string notTar(512, 'q');
+    check(throws([&] { reader.feed(notTar.data(), notTar.size()); }), "a block that is not a header is refused");
+}
+
+void restorePathsAreChecked() {
+    check(tar::windowsPath("C/Users/a.txt", "") == std::string("C:\\Users\\a.txt"), "back where it was");
+    check(tar::windowsPath("c", "") == std::string("C:\\"), "a drive's root");
+    check(tar::windowsPath("C/Users/a.txt", "D:\\Restore\\") == std::string("D:\\Restore\\C\\Users\\a.txt"),
+          "below a folder");
+    check(tar::windowsPath("C/Users", "E:\\") == std::string("E:\\C\\Users"), "below a drive's root");
+    check(!tar::windowsPath("C/../Windows/x", ""), ".. is refused");
+    check(!tar::windowsPath("Users/a.txt", ""), "a name without a drive is refused");
+    check(!tar::windowsPath("C/a:b", ""), "a colon in a name is refused");
+    check(!tar::windowsPath("", ""), "an empty name is refused");
+}
+
 int main() {
     ordersAreRead();
     exclusionsMatch();
     tarHeadersAreWellFormed();
+    restoreOrdersAreRead();
+    tarArchivesAreRead();
+    restorePathsAreChecked();
     jsonRoundTrips();
     bodiesCarryTheMachine();
     answersAreRead();

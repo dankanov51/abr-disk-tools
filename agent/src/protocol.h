@@ -67,6 +67,28 @@ struct BackupReport {
     std::string archiveSha256; // lower-case hex
 };
 
+// Files of a backup that the server asks the agent to write back, in the answer to a report.
+struct RestoreOrder {
+    std::string id;
+    std::uint64_t size = 0;       // of the archive to fetch
+    std::string sha256;           // of the archive, lower-case hex
+    std::string targetFolder;     // empty: each file goes back where it was; else below this folder ("D:\Restore")
+    bool overwrite = false;       // replace files that are there
+    std::size_t partBytes = 0;
+};
+
+struct RestoreReport {
+    bool completed = false;
+    std::string message;
+    std::uint64_t files = 0;
+    std::uint64_t folders = 0;
+    std::uint64_t bytes = 0;
+    std::uint64_t existingCount = 0;
+    std::vector<SkippedEntry> existing; // files left as they were, the first MAX_REPORTED_SKIPPED
+    std::uint64_t failedCount = 0;
+    std::vector<SkippedEntry> failed;   // files that could not be written, the first MAX_REPORTED_SKIPPED
+};
+
 constexpr std::size_t DEFAULT_PART_BYTES = 8u << 20;
 constexpr std::size_t MIN_PART_BYTES = 64u << 10;
 constexpr std::size_t MAX_PART_BYTES = 32u << 20;
@@ -101,5 +123,12 @@ std::vector<BackupOrder> parseOrders(const std::string& body);
 // The line a part of an archive starts with: JSON with the agent's ID and key and the part's index, then a newline.
 std::string partPreamble(const std::string& agentId, const std::string& agentKey, std::uint64_t index);
 std::string finishBody(const std::string& agentId, const std::string& agentKey, const BackupReport& report);
+
+// The restore orders in the answer to a report; one without an ID or a SHA-256 is left out.
+std::vector<RestoreOrder> parseRestoreOrders(const std::string& body);
+// POST /agent/v1/restores/<id>/data: the next part of the restore's archive, from offset.
+std::string restoreDataBody(const std::string& agentId, const std::string& agentKey, std::uint64_t offset);
+// POST /agent/v1/restores/<id>/finish
+std::string restoreFinishBody(const std::string& agentId, const std::string& agentKey, const RestoreReport& report);
 
 } // namespace abr::agent

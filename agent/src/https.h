@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 
@@ -35,7 +36,10 @@ public:
     // server's certificate is refused.
     HttpResponse postJson(const std::string& path, const std::string& body) const;
     // The same with a body of another type, such as a part of a backup archive.
-    HttpResponse post(const std::string& path, const std::string& contentType, const std::string& body) const;
+    // maxResponseBytes: a longer answer is a ConnectionError; a part of a restore's archive needs more than the 1 MiB
+    // of every other answer.
+    HttpResponse post(const std::string& path, const std::string& contentType, const std::string& body,
+                      std::size_t maxResponseBytes = 1u << 20) const;
 
 private:
     std::string serverUrl_;

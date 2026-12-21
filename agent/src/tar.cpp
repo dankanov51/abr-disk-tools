@@ -4,8 +4,11 @@
 #include "tar.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
+#include <vector>
 
 namespace abr::agent::tar {
 
@@ -115,6 +118,256 @@ std::string padding(std::uint64_t size) {
 
 std::string end() {
     return std::string(2 * BLOCK, '\0');
+}
+
+// ---- reading ----
+
+namespace {
+
+std::string field(const std::string& block, std::size_t at, std::size_t width) {
+    const char* start = block.data() + at;
+    const auto* nul = static_cast<const char*>(std::memchr(start, '\0', width));
+    return std::string(start, nul ? static_cast<std::size_t>(nul - start) : width);
+}
+
+std::uint64_t number(const std::string& block, std::size_t at, std::size_t width) {
+    const auto* bytes = reinterpret_cast<const unsigned char*>(block.data() + at);
+    if (bytes[0] & 0x80) {
+        // base-256, as GNU tar writes sizes of 8 GiB and more
+        std::uint64_t value = bytes[0] & 0x7f;
+        for (std::size_t i = 1; i < width; ++i) {
+            value = (value << 8) | bytes[i];
+        }
+        return value;
+    }
+    std::uint64_t value = 0;
+    std::size_t i = 0;
+    while (i < width && (bytes[i] == ' ' || bytes[i] == '\0')) {
+        ++i; // leading spaces, or a field left empty
+    }
+    for (; i < width && bytes[i] >= '0' && bytes[i] <= '7'; ++i) {
+        value = value * 8 + static_cast<std::uint64_t>(bytes[i] - '0');
+    }
+    return value;
+}
+
+bool checksumMatches(const std::string& block) {
+    const std::uint64_t stored = number(block, 148, 8);
+    std::uint64_t sum = 0;
+    for (std::size_t i = 0; i < BLOCK; ++i) {
+        sum += (i >= 148 && i < 156) ? ' ' : static_cast<unsigned char>(block[i]);
+    }
+    return sum == stored;
+}
+
+} // namespace
+
+void Reader::feed(const char* bytes, std::size_t size) {
+    while (size > 0 && state_ != State::Done) {
+        switch (state_) {
+        case State::Header: {
+            const std::size_t take = std::min(size, BLOCK - block_.size());
+            block_.append(bytes, take);
+            bytes += take;
+            size -= take;
+            if (block_.size() == BLOCK) {
+                header();
+                block_.clear();
+            }
+            break;
+        }
+        case State::Extended: {
+            const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(size, left_));
+            extendedData_.append(bytes, take);
+            bytes += take;
+            size -= take;
+            left_ -= take;
+            if (left_ == 0) {
+                extended();
+                state_ = padding_ ? State::Padding : State::Header;
+            }
+            break;
+        }
+        case State::Data: {
+            const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(size, left_));
+            if (take > 0) {
+                handler_.data(bytes, take);
+            }
+            bytes += take;
+            size -= take;
+            left_ -= take;
+            if (left_ == 0) {
+                handler_.end();
+                state_ = padding_ ? State::Padding : State::Header;
+            }
+            break;
+        }
+        case State::Padding: {
+            const std::size_t take = static_cast<std::size_t>(std::min<std::uint64_t>(size, padding_));
+            bytes += take;
+            size -= take;
+            padding_ -= take;
+            if (padding_ == 0) {
+                state_ = State::Header;
+            }
+            break;
+        }
+        case State::Done:
+            break;
+        }
+    }
+}
+
+void Reader::header() {
+    if (std::all_of(block_.begin(), block_.end(), [](char c) { return c == '\0'; })) {
+        state_ = State::Done;
+        return;
+    }
+    if (!checksumMatches(block_)) {
+        throw std::runtime_error("the archive holds a header that is not a tar header");
+    }
+    const char type = block_[156] == '\0' ? '0' : block_[156];
+    const std::uint64_t size = number(block_, 124, 12);
+    padding_ = (BLOCK - size % BLOCK) % BLOCK;
+    if (type == 'x' || type == 'g' || type == 'L') {
+        if (size > (16u << 20)) {
+            throw std::runtime_error("the archive holds an extended header that is too large");
+        }
+        extendedType_ = type;
+        extendedData_.clear();
+        left_ = size;
+        state_ = State::Extended;
+        if (size == 0) {
+            extended();
+            state_ = State::Header;
+        }
+        return;
+    }
+    Entry entry;
+    entry.type = type;
+    std::string name = field(block_, 0, 100);
+    if (field(block_, 257, 5) == "ustar") {
+        const std::string prefix = field(block_, 345, 155);
+        if (!prefix.empty()) {
+            name = prefix + "/" + name;
+        }
+    }
+    entry.name = nextName_.value_or(name);
+    entry.size = nextSize_.value_or(size);
+    entry.mtime = nextMtime_.value_or(static_cast<std::int64_t>(number(block_, 136, 12)));
+    nextName_.reset();
+    nextSize_.reset();
+    nextMtime_.reset();
+    while (!entry.name.empty() && entry.name.back() == '/') {
+        entry.name.pop_back();
+    }
+    // Only files carry data; a folder's size field is ignored, as tar does.
+    const bool carriesData = entry.type == '0' || entry.type == '7';
+    left_ = carriesData ? entry.size : 0;
+    padding_ = carriesData ? (BLOCK - entry.size % BLOCK) % BLOCK : 0;
+    handler_.begin(entry);
+    if (left_ == 0) {
+        handler_.end();
+        state_ = padding_ ? State::Padding : State::Header;
+    } else {
+        state_ = State::Data;
+    }
+}
+
+void Reader::extended() {
+    if (extendedType_ == 'L') {
+        nextName_ = extendedData_.substr(0, extendedData_.find('\0'));
+        return;
+    }
+    if (extendedType_ != 'x') {
+        return; // global records carry nothing a restore needs
+    }
+    std::size_t at = 0;
+    while (at < extendedData_.size()) {
+        const std::size_t space = extendedData_.find(' ', at);
+        if (space == std::string::npos) {
+            break;
+        }
+        std::size_t length = 0;
+        try {
+            length = std::stoul(extendedData_.substr(at, space - at));
+        } catch (const std::exception&) {
+            break;
+        }
+        if (length == 0 || at + length > extendedData_.size()) {
+            break;
+        }
+        const std::string record = extendedData_.substr(space + 1, at + length - space - 2); // without the newline
+        const std::size_t equals = record.find('=');
+        if (equals != std::string::npos) {
+            const std::string key = record.substr(0, equals);
+            const std::string value = record.substr(equals + 1);
+            try {
+                if (key == "path") {
+                    nextName_ = value;
+                } else if (key == "size") {
+                    nextSize_ = std::stoull(value);
+                } else if (key == "mtime") {
+                    nextMtime_ = static_cast<std::int64_t>(std::stod(value));
+                }
+            } catch (const std::exception&) {
+                // a record that is not a number is left out
+            }
+        }
+        at += length;
+    }
+}
+
+std::optional<std::string> windowsPath(const std::string& name, const std::string& targetFolder) {
+    std::vector<std::string> parts;
+    std::size_t at = 0;
+    while (at <= name.size()) {
+        const std::size_t slash = std::min(name.find('/', at), name.size());
+        std::string part = name.substr(at, slash - at);
+        if (!part.empty()) {
+            parts.push_back(std::move(part));
+        }
+        at = slash + 1;
+    }
+    if (parts.empty()) {
+        return std::nullopt;
+    }
+    const std::string& drive = parts.front();
+    if (drive.size() != 1 || !std::isalpha(static_cast<unsigned char>(drive[0]))) {
+        return std::nullopt;
+    }
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        const std::string& part = parts[i];
+        if (part == "." || part == "..") {
+            return std::nullopt;
+        }
+        for (const char c : part) {
+            if (static_cast<unsigned char>(c) < 0x20 || std::strchr("<>:\"|?*\\", c) != nullptr) {
+                return std::nullopt;
+            }
+        }
+    }
+    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(drive[0])));
+    std::string path;
+    if (targetFolder.empty()) {
+        path = std::string(1, letter) + ":";
+    } else {
+        path = targetFolder;
+        while (path.size() > 3 && path.back() == '\\') {
+            path.pop_back();
+        }
+        if (path.back() != '\\') {
+            path += '\\';
+        }
+        path += letter;
+    }
+    if (parts.size() == 1) {
+        return targetFolder.empty() ? path + "\\" : path;
+    }
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        path += "\\" + parts[i];
+    }
+    return path;
 }
 
 } // namespace abr::agent::tar

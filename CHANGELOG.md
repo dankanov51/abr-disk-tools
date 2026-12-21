@@ -27,7 +27,14 @@ cherry-pick.
   for it in the answer to a report: it packs them into a tar (pax) archive as
   it reads them and sends it to the server in parts of 8 MiB, leaving out what
   the job's exclusions name, and reports the files, the archive's SHA-256 and
-  what it could not read. Restore follows.
+  what it could not read.
+
+- `abr-agent` 1.2.0 restores files when the server asks for it: it fetches
+  the archive of the files to restore in parts, checks its SHA-256, and
+  writes each file where it was or below a folder, under a temporary name
+  until it is whole, with its time from the backup. Files that are there are
+  replaced only when the order says so, and otherwise named in its report
+  with those it could not write.
 
 - `abr-vhdx-tool restore --block-size BYTES` gives a dynamic disk that the
   restore creates the block size of its source. With the default of 32 MiB
