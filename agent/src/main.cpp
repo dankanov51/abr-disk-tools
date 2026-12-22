@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright © 2026 Norvitex OÜ (AltaStor.com)
 //
-// abr-agent: the AltaStor backup agent for Windows clients and servers.
+// abr-agent: the SYS-PROTECT backup agent for Windows clients and servers.
 //
 // Started by the service control manager it runs as the service AltaStorAgent;
 // from a console it takes a command:
@@ -75,7 +75,7 @@ BOOL WINAPI consoleControl(DWORD) {
 
 void usage() {
     std::fputs(
-        "abr-agent " ABR_AGENT_VERSION ", the AltaStor backup agent for Windows\n"
+        "abr-agent " ABR_AGENT_VERSION ", the SYS-PROTECT backup agent for Windows\n"
         "\n"
         "  abr-agent register --server <url> --token <token> [--thumbprint <sha256>]\n"
         "                   set the backup server, sign up and report once\n"

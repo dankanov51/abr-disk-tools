@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright © 2026 Norvitex OÜ (AltaStor.com)
 //
-// AltaStor VHDX backup utility
+// SYS-PROTECT VHDX backup utility
 //
 
 #include <iostream>

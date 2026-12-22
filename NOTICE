@@ -6,3 +6,7 @@ abr-disk-tools, abr-backup-lib, abr-disk-lib and vsphere-soap-lib.
 
 It also includes third-party software, whose notices and licenses are
 in the third-party notices that come with the tools.
+
+This copy was modified for SYS-PROTECT: the product name shown by the tools
+was replaced. SYS-PROTECT is independent and is not affiliated with or
+endorsed by Norvitex OÜ.

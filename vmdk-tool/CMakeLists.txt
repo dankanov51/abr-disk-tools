@@ -30,7 +30,7 @@ else()
 endif()
 
 abr_add_tool(abr-vmdk-tool
-    DESCRIPTION "AltaStor VMDK backup utility"
+    DESCRIPTION "SYS-PROTECT VMDK backup utility"
     SOURCES disk_tool.cpp ${_abr_vmdk_tool_host_source}
 )
 
