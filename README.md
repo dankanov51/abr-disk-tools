@@ -341,7 +341,7 @@ whose backend `abr-disk-lib` already has:
 
    ```cmake
    abr_add_tool(abr-foo-tool
-       DESCRIPTION "AltaStor FOO backup utility"
+       DESCRIPTION "SYS-PROTECT FOO backup utility"
        SOURCES disk_tool.cpp
    )
    ```

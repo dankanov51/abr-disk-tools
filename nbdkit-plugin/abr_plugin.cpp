@@ -511,9 +511,9 @@ namespace
     // requests across all of them anyway.
     struct nbdkit_plugin g_plugin = {
         .name = "abr",
-        .longname = "nbdkit AltaStor backup plugin",
+        .longname = "nbdkit SYS-PROTECT backup plugin",
         .version = ABR_DISK_TOOLS_VERSION,
-        .description = "Serves a chain of AltaStor .abr backups read-only, as the disk it restores to.",
+        .description = "Serves a chain of SYS-PROTECT .abr backups read-only, as the disk it restores to.",
         .load = abrLoad,
         .unload = abrUnload,
         .config = abrConfig,

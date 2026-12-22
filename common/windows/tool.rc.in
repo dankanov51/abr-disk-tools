@@ -36,7 +36,7 @@ BEGIN
             VALUE "InternalName",     "@ABR_TOOL_NAME@"
             VALUE "LegalCopyright",   "Copyright © 2026 Norvitex OÜ (AltaStor.com)"
             VALUE "OriginalFilename", "@ABR_TOOL_NAME@.exe"
-            VALUE "ProductName",      "AltaStor"
+            VALUE "ProductName",      "SYS-PROTECT"
             VALUE "ProductVersion",   ABR_DISK_TOOLS_VERSION
         END
     END

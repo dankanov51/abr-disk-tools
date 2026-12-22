@@ -10,7 +10,7 @@ if(NOT "ABR_DISK_HAVE_NBD" IN_LIST _abr_nbd_tool_disk_defs)
 endif()
 
 abr_add_tool(abr-nbd-tool
-    DESCRIPTION "AltaStor NBD backup utility"
+    DESCRIPTION "SYS-PROTECT NBD backup utility"
     SOURCES disk_tool.cpp
 )
 

@@ -5,7 +5,7 @@
 # service. One self-contained .exe; no launcher.
 
 abr_add_tool(abr-vhdx-tool
-    DESCRIPTION "AltaStor VHDX backup utility"
+    DESCRIPTION "SYS-PROTECT VHDX backup utility"
     SOURCES disk_tool.cpp system_libraries.cpp
 )
 

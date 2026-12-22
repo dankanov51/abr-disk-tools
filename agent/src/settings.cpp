@@ -101,7 +101,7 @@ std::vector<BYTE> unhex(const std::string& text) {
 std::string protect(const std::string& secret) {
     DATA_BLOB in{static_cast<DWORD>(secret.size()), reinterpret_cast<BYTE*>(const_cast<char*>(secret.data()))};
     DATA_BLOB out{};
-    if (!CryptProtectData(&in, L"AltaStor agent key", nullptr, nullptr, nullptr,
+    if (!CryptProtectData(&in, L"SYS-PROTECT agent key", nullptr, nullptr, nullptr,
                           CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN, &out)) {
         throw std::runtime_error("cannot protect the agent key: " + errorText(GetLastError()));
     }

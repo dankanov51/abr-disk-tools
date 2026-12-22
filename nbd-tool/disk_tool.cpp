@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright © 2026 Norvitex OÜ (AltaStor.com)
 //
-// AltaStor NBD backup utility
+// SYS-PROTECT NBD backup utility
 //
 // Backs up a disk exported over NBD, such as the backup export Proxmox VE hands to a backup provider for each disk of
 // a VM. Restores write a plain file or device, since PVE restores read their chain through nbdkit instead.

@@ -1,6 +1,6 @@
 # abr-agent
 
-The AltaStor backup agent for Windows clients and servers (Windows 10 and Server 2016 and later), and its installer
+The SYS-PROTECT backup agent for Windows clients and servers (Windows 10 and Server 2016 and later), and its installer
 `abr-agent.msi`. It is the machine side of the backup server's inventory source **Windows Client / Server**
 (`abr-core`, `doc/WindowsAgent.md`).
 

@@ -13,9 +13,9 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "Norvitex OÜ (AltaStor.com)"
-            VALUE "FileDescription", "AltaStor Backup Agent"
+            VALUE "FileDescription", "SYS-PROTECT Backup Agent"
             VALUE "FileVersion", ABR_AGENT_VERSION
-            VALUE "ProductName", "AltaStor Backup & Replication"
+            VALUE "ProductName", "SYS-PROTECT Backup & Replication"
             VALUE "ProductVersion", ABR_AGENT_VERSION
             VALUE "OriginalFilename", "abr-agent.exe"
         END

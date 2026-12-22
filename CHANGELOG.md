@@ -11,6 +11,13 @@ cherry-pick.
 `abr-vmdk-tool` runs on Windows as well as on Linux.
 `abr-nbd-tool` and `nbdkit-abr-plugin` back up and restore the disks of Proxmox VE VMs over NBD.
 
+### Changed
+
+- The product is named SYS-PROTECT in the descriptions of the tools and of the
+  nbdkit plugin, as the product name of the Windows programs, and in the Windows
+  agent and its installer. The service `AltaStorAgent` and folders such
+  as `%ProgramData%\AltaStor\vddk` keep their names.
+
 ### Added
 
 - `abr-agent`, the backup agent for Windows clients and servers, and its
