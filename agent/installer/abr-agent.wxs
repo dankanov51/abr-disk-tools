@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-License-Identifier: Apache-2.0
+Copyright © 2026 Norvitex OÜ (AltaStor.com)
+
+abr-agent.msi: installs abr-agent.exe as the service AltaStorAgent and, when
+given, the server it reports to:
+
+  msiexec /i abr-agent.msi /qn SERVER="https://backup.example" TOKEN="abrt_..." THUMBPRINT="AB:CD:..."
+
+The console shows that line with a fresh token (Inventory, Windows Client /
+Server, Download agent). Installed without them, the service waits until
+`abr-agent register` sets them.
+
+Built with wixl (msitools) on Linux, see ../CMakeLists.txt; the variables
+Version and AgentExe come from there.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode never changes: it is what makes a newer MSI replace an older one. -->
+  <Product Id="*"
+           Name="AltaStor Backup Agent"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="Norvitex OÜ (AltaStor.com)"
+           UpgradeCode="7C3B6A52-2E4D-4F0B-9B61-1E8C2A7D5F30">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="AltaStor Backup Agent for Windows clients and servers"
+             Comments="Backs up this machine to an AltaStor backup server" />
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer AltaStor Backup Agent is installed already." />
+
+    <!-- SERVER, TOKEN and THUMBPRINT: the server to sign up with. Set on the command line, or in the Property
+         table of the MSI the backup server hands out ready to double-click. They are Secure, passed to the
+         elevated part of the installation also where public properties are restricted; wixl does not write that,
+         so the build adds them to SecureCustomProperties with msibuild (../CMakeLists.txt). An installation
+         without them writes them empty, which leaves a signed-up agent as it is: it keeps its server in its own
+         state. -->
+    <!-- The token stays out of installer logs. -->
+    <Property Id="MsiHiddenProperties" Value="TOKEN" />
+    <Property Id="ARPCOMMENTS" Value="Backs up this machine to an AltaStor backup server" />
+    <Property Id="ARPURLINFOABOUT" Value="https://altastor.com" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="VendorFolder" Name="AltaStor">
+          <Directory Id="INSTALLFOLDER" Name="Agent" />
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="AgentService" Guid="3E2D7B91-58C4-4A3F-8E0D-6B1F9C2A4D77" Win64="yes">
+        <File Id="AgentExe" Name="abr-agent.exe" Source="$(var.AgentExe)" KeyPath="yes" />
+        <ServiceInstall Id="AgentServiceInstall"
+                        Name="AltaStorAgent"
+                        DisplayName="AltaStor Backup Agent"
+                        Description="Reports this machine to its AltaStor backup server and runs the backups and restores the server orders."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Account="LocalSystem" />
+        <ServiceControl Id="AgentServiceControl"
+                        Name="AltaStorAgent"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+      </Component>
+
+      <!-- The settings for the next sign-up, an empty one meaning not set; the agent deletes Token once it has signed up. -->
+      <Component Id="Settings" Guid="9A41C6E3-0D2B-47F5-A8C9-31E6B5D2F084" Win64="yes">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\AltaStor\Agent">
+          <RegistryValue Name="Server" Type="string" Value="[SERVER]" KeyPath="yes" />
+          <RegistryValue Name="Token" Type="string" Value="[TOKEN]" />
+          <RegistryValue Name="Thumbprint" Type="string" Value="[THUMBPRINT]" />
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Agent" Title="AltaStor Backup Agent" Level="1">
+      <ComponentRef Id="AgentService" />
+      <ComponentRef Id="Settings" />
+    </Feature>
+  </Product>
+</Wix>
