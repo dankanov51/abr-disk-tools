@@ -18,7 +18,7 @@ Version and AgentExe come from there.
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <!-- UpgradeCode never changes: it is what makes a newer MSI replace an older one. -->
   <Product Id="*"
-           Name="AltaStor Backup Agent"
+           Name="SYS-PROTECT Backup Agent"
            Language="1033"
            Version="$(var.Version)"
            Manufacturer="Norvitex OÜ (AltaStor.com)"
@@ -26,11 +26,11 @@ Version and AgentExe come from there.
     <Package InstallerVersion="500"
              Compressed="yes"
              InstallScope="perMachine"
-             Description="AltaStor Backup Agent for Windows clients and servers"
-             Comments="Backs up this machine to an AltaStor backup server" />
+             Description="SYS-PROTECT Backup Agent for Windows clients and servers"
+             Comments="Backs up this machine to a SYS-PROTECT backup server" />
     <Media Id="1" Cabinet="agent.cab" EmbedCab="yes" />
 
-    <MajorUpgrade DowngradeErrorMessage="A newer AltaStor Backup Agent is installed already." />
+    <MajorUpgrade DowngradeErrorMessage="A newer SYS-PROTECT Backup Agent is installed already." />
 
     <!-- SERVER, TOKEN and THUMBPRINT: the server to sign up with. Set on the command line, or in the Property
          table of the MSI the backup server hands out ready to double-click. They are Secure, passed to the
@@ -40,7 +40,7 @@ Version and AgentExe come from there.
          state. -->
     <!-- The token stays out of installer logs. -->
     <Property Id="MsiHiddenProperties" Value="TOKEN" />
-    <Property Id="ARPCOMMENTS" Value="Backs up this machine to an AltaStor backup server" />
+    <Property Id="ARPCOMMENTS" Value="Backs up this machine to a SYS-PROTECT backup server" />
     <Property Id="ARPURLINFOABOUT" Value="https://altastor.com" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -56,8 +56,8 @@ Version and AgentExe come from there.
         <File Id="AgentExe" Name="abr-agent.exe" Source="$(var.AgentExe)" KeyPath="yes" />
         <ServiceInstall Id="AgentServiceInstall"
                         Name="AltaStorAgent"
-                        DisplayName="AltaStor Backup Agent"
-                        Description="Reports this machine to its AltaStor backup server and runs the backups and restores the server orders."
+                        DisplayName="SYS-PROTECT Backup Agent"
+                        Description="Reports this machine to its SYS-PROTECT backup server and runs the backups and restores the server orders."
                         Type="ownProcess"
                         Start="auto"
                         ErrorControl="normal"
@@ -80,7 +80,7 @@ Version and AgentExe come from there.
       </Component>
     </DirectoryRef>
 
-    <Feature Id="Agent" Title="AltaStor Backup Agent" Level="1">
+    <Feature Id="Agent" Title="SYS-PROTECT Backup Agent" Level="1">
       <ComponentRef Id="AgentService" />
       <ComponentRef Id="Settings" />
     </Feature>

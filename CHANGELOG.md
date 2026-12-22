@@ -14,7 +14,8 @@ cherry-pick.
 ### Changed
 
 - The product is named SYS-PROTECT in the descriptions of the tools and of the
-  nbdkit plugin, and as the product name of the Windows programs. Folders such
+  nbdkit plugin, as the product name of the Windows programs, and in the Windows
+  agent and its installer. The service `AltaStorAgent` and folders such
   as `%ProgramData%\AltaStor\vddk` keep their names.
 
 ### Added

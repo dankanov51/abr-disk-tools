@@ -101,7 +101,7 @@ Step guardedReport() {
 } // namespace
 
 void runAgent(HANDLE stopEvent) {
-    logLine("AltaStor agent started.");
+    logLine("SYS-PROTECT agent started.");
     int retrySeconds = RETRY_MIN_SECONDS;
     bool reported = false;
     while (true) {
@@ -143,7 +143,7 @@ void runAgent(HANDLE stopEvent) {
             break;
         }
     }
-    logLine("AltaStor agent stopped.");
+    logLine("SYS-PROTECT agent stopped.");
 }
 
 bool signUpAndReportOnce() {
