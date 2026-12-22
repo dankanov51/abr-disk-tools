@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
 
 namespace abr::agent::tar {
@@ -74,11 +75,15 @@ std::string header(const std::string& name, char type, std::uint64_t size, std::
     return std::string(block, BLOCK);
 }
 
-std::string entry(const std::string& name, char type, std::uint64_t size, std::int64_t mtime, unsigned mode) {
+std::string entry(const std::string& name, char type, std::uint64_t size, std::int64_t mtime, std::uint32_t ticks,
+                  unsigned mode) {
     const bool folder = type == '5';
     std::string records = paxRecord("path", folder ? name + "/" : name);
     if (size > MAX_USTAR_SIZE) {
         records += paxRecord("size", std::to_string(size));
+    }
+    if (ticks != 0 || mtime < 0) {
+        records += paxRecord("mtime", timeText(mtime, ticks));
     }
     std::string out = header("PaxHeaders/" + asciiName(name, false).substr(0, 80), 'x', records.size(), mtime, 0644);
     out += records;
@@ -87,7 +92,40 @@ std::string entry(const std::string& name, char type, std::uint64_t size, std::i
     return out;
 }
 
+constexpr std::int64_t TICKS_PER_SECOND = 10'000'000;
+
+// The time of a pax record, "1700000000.1234567", rounded down to 100 ns; throws when it is not a number.
+std::pair<std::int64_t, std::uint32_t> parseTime(const std::string& text) {
+    std::size_t end = 0;
+    std::int64_t seconds = std::stoll(text, &end);
+    std::int64_t ticks = 0;
+    if (end < text.size() && text[end] == '.') {
+        std::int64_t step = TICKS_PER_SECOND / 10;
+        for (std::size_t i = end + 1; i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])); ++i) {
+            ticks += (text[i] - '0') * step;
+            step /= 10;
+        }
+    }
+    if (ticks != 0 && text[0] == '-') {
+        // -5.25 is six seconds before 1970 and 0.75 after that
+        --seconds;
+        ticks = TICKS_PER_SECOND - ticks;
+    }
+    return {seconds, static_cast<std::uint32_t>(ticks)};
+}
+
 } // namespace
+
+std::string timeText(std::int64_t mtime, std::uint32_t ticks) {
+    if (ticks == 0) {
+        return std::to_string(mtime);
+    }
+    const bool before = mtime < 0;
+    const std::int64_t whole = before ? -(mtime + 1) : mtime;
+    const std::int64_t rest = before ? TICKS_PER_SECOND - ticks : ticks;
+    const std::string digits = std::to_string(rest);
+    return (before ? "-" : "") + std::to_string(whole) + "." + std::string(7 - digits.size(), '0') + digits;
+}
 
 std::string entryName(const std::string& windowsPath) {
     std::string name;
@@ -104,12 +142,12 @@ std::string entryName(const std::string& windowsPath) {
     return name;
 }
 
-std::string fileHeader(const std::string& name, std::uint64_t size, std::int64_t mtime) {
-    return entry(name, '0', size, mtime, 0644);
+std::string fileHeader(const std::string& name, std::uint64_t size, std::int64_t mtime, std::uint32_t ticks) {
+    return entry(name, '0', size, mtime, ticks, 0644);
 }
 
-std::string folderHeader(const std::string& name, std::int64_t mtime) {
-    return entry(name, '5', 0, mtime, 0755);
+std::string folderHeader(const std::string& name, std::int64_t mtime, std::uint32_t ticks) {
+    return entry(name, '5', 0, mtime, ticks, 0755);
 }
 
 std::string padding(std::uint64_t size) {
@@ -254,7 +292,8 @@ void Reader::header() {
     }
     entry.name = nextName_.value_or(name);
     entry.size = nextSize_.value_or(size);
-    entry.mtime = nextMtime_.value_or(static_cast<std::int64_t>(number(block_, 136, 12)));
+    std::tie(entry.mtime, entry.mtimeTicks) =
+        nextMtime_.value_or(std::pair<std::int64_t, std::uint32_t>(number(block_, 136, 12), 0));
     nextName_.reset();
     nextSize_.reset();
     nextMtime_.reset();
@@ -308,7 +347,7 @@ void Reader::extended() {
                 } else if (key == "size") {
                     nextSize_ = std::stoull(value);
                 } else if (key == "mtime") {
-                    nextMtime_ = static_cast<std::int64_t>(std::stod(value));
+                    nextMtime_ = parseTime(value);
                 }
             } catch (const std::exception&) {
                 // a record that is not a number is left out

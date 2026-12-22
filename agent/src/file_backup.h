@@ -12,6 +12,10 @@
 // writers, so a file that another program has open is read as it is at that
 // moment. A file that a program holds exclusively is skipped and named in the
 // report; snapshots (VSS) come in a later version.
+//
+// An order that builds on an earlier backup names its index (base_index.h),
+// which the agent fetches first: a file whose size and time are still the same
+// is left out, and the archive's last entry lists what is gone.
 
 #pragma once
 

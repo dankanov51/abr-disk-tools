@@ -5,7 +5,7 @@ The SYS-PROTECT backup agent for Windows clients and servers (Windows 10 and Ser
 (`abr-core`, `doc/WindowsAgent.md`).
 
 It signs the machine up with the backup server, reports it with its fixed volumes every 30 seconds, and backs up
-folders when a file-backup job of the server asks for it. Restore follows.
+folders when a file-backup job of the server asks for it, whole or only what changed, and writes files back.
 
 ## How it works
 
@@ -39,6 +39,14 @@ folders when a file-backup job of the server asks for it. Restore follows.
 - Files are read with the backup privilege and shared with other writers. A file that a program holds for itself
   (an open Outlook PST, a registry hive) is skipped and named; snapshots with VSS come later. Files that are only in
   the cloud (OneDrive) are skipped rather than downloaded, and folder junctions are not followed.
+- Every entry carries its time to 100 ns in a pax record.
+- An order of an incremental or differential job names the index of the backup it builds on (`base`: size and
+  SHA-256). The agent fetches it from `/agent/v1/orders/<id>/base` and leaves out each file whose size and time are the
+  same there. The archive then holds the new and changed files, every folder, and as its last entry `.abr-changes`: a
+  line `R<tab>name` for each file and folder that is gone and `I<tab>name` for each file whose copy is not whole. What
+  cannot be read (a locked file, a folder, a drive that is away) is not listed as gone: the earlier copy stays.
+- When the index does not come whole, the agent sends every file and says so (`used_base` false). The index is held in
+  memory while the backup runs, about 120 bytes for each file.
 - A stop of the session on the server ends the backup at the agent's next part.
 
 ## Restoring files
@@ -105,6 +113,7 @@ cmake -S agent -B build-agent-linux -G Ninja && cmake --build build-agent-linux 
 | `src/settings.cpp` | the registry settings, the DPAPI-protected identity |
 | `src/machine_info.cpp` | MachineGuid, names, Windows version, fixed volumes |
 | `src/file_backup.cpp` | a file-backup order: the walk, the reading, the parts |
+| `src/base_index.cpp` | what an earlier backup held, and what is gone since, on any system |
 | `src/file_restore.cpp` | a restore order: the parts, the files written in place |
 | `src/protocol.cpp`, `src/json.cpp` | the messages, on any system |
 | `src/tar.cpp`, `src/file_rules.cpp` | the archive's headers and reading, restore paths and the exclusions, on any system |

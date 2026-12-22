@@ -31,9 +31,9 @@ std::wstring longPath(const std::wstring& path) {
     return L"\\\\?\\" + path;
 }
 
-FILETIME fileTime(std::int64_t unixSeconds) {
+FILETIME fileTime(std::int64_t unixSeconds, std::uint32_t ticks) {
     ULARGE_INTEGER value;
-    value.QuadPart = static_cast<ULONGLONG>(std::max<std::int64_t>(unixSeconds + 11'644'473'600LL, 0)) * 10'000'000ULL;
+    value.QuadPart = static_cast<ULONGLONG>(std::max<std::int64_t>(unixSeconds + 11'644'473'600LL, 0)) * 10'000'000ULL + ticks;
     FILETIME time;
     time.dwLowDateTime = value.LowPart;
     time.dwHighDateTime = value.HighPart;
@@ -154,7 +154,7 @@ public:
         if (handle_ == nullptr) {
             return;
         }
-        const FILETIME time = fileTime(current_.mtime);
+        const FILETIME time = fileTime(current_.mtime, current_.mtimeTicks);
         SetFileTime(handle_, nullptr, nullptr, &time);
         CloseHandle(handle_);
         handle_ = nullptr;
