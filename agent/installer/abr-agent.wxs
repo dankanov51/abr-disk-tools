@@ -13,7 +13,7 @@ Server, Download agent). Installed without them, the service waits until
 `abr-agent register` sets them.
 
 Built with wixl (msitools) on Linux, see ../CMakeLists.txt; the variables
-Version and AgentExe come from there.
+Version, AgentExe and Licenses come from there.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <!-- UpgradeCode never changes: it is what makes a newer MSI replace an older one. -->
@@ -21,7 +21,7 @@ Version and AgentExe come from there.
            Name="SYS-PROTECT Backup Agent"
            Language="1033"
            Version="$(var.Version)"
-           Manufacturer="Norvitex OÜ (AltaStor.com)"
+           Manufacturer="SYS-PROTECT"
            UpgradeCode="7C3B6A52-2E4D-4F0B-9B61-1E8C2A7D5F30">
     <Package InstallerVersion="500"
              Compressed="yes"
@@ -41,7 +41,7 @@ Version and AgentExe come from there.
     <!-- The token stays out of installer logs. -->
     <Property Id="MsiHiddenProperties" Value="TOKEN" />
     <Property Id="ARPCOMMENTS" Value="Backs up this machine to a SYS-PROTECT backup server" />
-    <Property Id="ARPURLINFOABOUT" Value="https://altastor.com" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/syslink-it-systems" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -70,6 +70,13 @@ Version and AgentExe come from there.
                         Wait="yes" />
       </Component>
 
+      <!-- The licenses ask to come with every copy. -->
+      <Component Id="Licenses" Guid="5D0E8A17-93C6-4B2A-A7F4-C81B26E9D350" Win64="yes">
+        <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.Licenses)/LICENSE" KeyPath="yes" />
+        <File Id="NoticeFile" Name="NOTICE.txt" Source="$(var.Licenses)/NOTICE" />
+        <File Id="ThirdPartyFile" Name="THIRD-PARTY-NOTICES.md" Source="$(var.Licenses)/THIRD-PARTY-NOTICES.md" />
+      </Component>
+
       <!-- The settings for the next sign-up, an empty one meaning not set; the agent deletes Token once it has signed up. -->
       <Component Id="Settings" Guid="9A41C6E3-0D2B-47F5-A8C9-31E6B5D2F084" Win64="yes">
         <RegistryKey Root="HKLM" Key="SOFTWARE\AltaStor\Agent">
@@ -82,6 +89,7 @@ Version and AgentExe come from there.
 
     <Feature Id="Agent" Title="SYS-PROTECT Backup Agent" Level="1">
       <ComponentRef Id="AgentService" />
+      <ComponentRef Id="Licenses" />
       <ComponentRef Id="Settings" />
     </Feature>
   </Product>

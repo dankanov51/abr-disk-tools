@@ -15,7 +15,7 @@
 # On Linux without a toolchain file it builds and runs the tests of the parts
 # that are not Windows: ctest --test-dir build-agent.
 #
-#   ABR_AGENT_VERSION   the version, 1.3.0 by default; the MSI's ProductVersion
+#   ABR_AGENT_VERSION   the version, 1.3.1 by default; the MSI's ProductVersion
 #                       takes its first three numbers
 cmake_minimum_required(VERSION 3.20)
 
@@ -23,7 +23,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{ABR_AGENT_TOOLCHAIN})
     set(CMAKE_TOOLCHAIN_FILE "$ENV{ABR_AGENT_TOOLCHAIN}")
 endif()
 
-set(ABR_AGENT_VERSION "1.3.0" CACHE STRING "Version of abr-agent and its MSI")
+set(ABR_AGENT_VERSION "1.3.1" CACHE STRING "Version of abr-agent and its MSI")
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" ABR_AGENT_MSI_VERSION "${ABR_AGENT_VERSION}")
 if(NOT ABR_AGENT_MSI_VERSION)
     message(FATAL_ERROR "ABR_AGENT_VERSION=${ABR_AGENT_VERSION} does not start with three numbers.")
@@ -80,18 +80,22 @@ endif()
 find_program(ABR_WIXL wixl)
 find_program(ABR_MSIBUILD msibuild)
 if(ABR_WIXL AND ABR_MSIBUILD)
+    set(ABR_AGENT_LICENSES "${CMAKE_CURRENT_SOURCE_DIR}/..")
     set(ABR_AGENT_MSI "${CMAKE_CURRENT_BINARY_DIR}/abr-agent.msi")
     add_custom_command(
         OUTPUT "${ABR_AGENT_MSI}"
         COMMAND "${ABR_WIXL}" --arch x64
                 -D "Version=${ABR_AGENT_MSI_VERSION}"
                 -D "AgentExe=$<TARGET_FILE:abr-agent>"
+                -D "Licenses=${ABR_AGENT_LICENSES}"
                 -o "${ABR_AGENT_MSI}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/installer/abr-agent.wxs"
         # wixl leaves the Secure attribute out; the settings have to reach the elevated part of the installation.
         COMMAND "${ABR_MSIBUILD}" "${ABR_AGENT_MSI}" -q
                 "UPDATE `Property` SET `Value` = 'SERVER;TOKEN;THUMBPRINT;WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED' WHERE `Property` = 'SecureCustomProperties'"
         DEPENDS abr-agent "${CMAKE_CURRENT_SOURCE_DIR}/installer/abr-agent.wxs"
+                "${ABR_AGENT_LICENSES}/LICENSE" "${ABR_AGENT_LICENSES}/NOTICE"
+                "${ABR_AGENT_LICENSES}/THIRD-PARTY-NOTICES.md"
         COMMENT "Building abr-agent.msi"
         VERBATIM)
     add_custom_target(abr-agent-msi ALL DEPENDS "${ABR_AGENT_MSI}")
