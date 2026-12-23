@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "abr_backup_format.h"
 #include "plat.h"
 #include "tool_commands.h"
 
@@ -47,8 +48,14 @@ uint32_t Tool::alignBufferSize(uint32_t size, uint32_t sectorSize)
     return aligned ? aligned : sectorSize;
 }
 
-bool Tool::copyToBackup(IDiskReader& reader, Abr::IBackup& backup, uint32_t bufferSize,
-                  bool linePerUpdate)
+// The data file of the backup being written, or nothing where it is no file.
+static std::string dataFile(const Chain::StorageOptions& storage)
+{
+    return storage.mode == "file" ? Tool::backupLocation(storage) + Abr::DATA_FILE_EXT : std::string();
+}
+
+bool Tool::copyToBackup(IDiskReader& reader, Abr::IBackup& backup, const StorageOptions& storage,
+                        uint32_t bufferSize, bool linePerUpdate)
 {
     std::vector<ByteRange> ranges;
     if (!reader.dataRanges(ranges)) {
@@ -60,6 +67,7 @@ bool Tool::copyToBackup(IDiskReader& reader, Abr::IBackup& backup, uint32_t buff
         total += range.length;
     }
 
+    Plat::SteadyWriteback writeback(dataFile(storage));
     ProgressPrinter progress(total, linePerUpdate);
     std::vector<uint8_t> buf(bufferSize);
 
@@ -80,6 +88,9 @@ bool Tool::copyToBackup(IDiskReader& reader, Abr::IBackup& backup, uint32_t buff
 
             if (!backup.saveDataRange(buf.data(), count, offset)) {
                 std::cerr << "Error: failed to save data range at offset " << offset << "\n";
+                return false;
+            }
+            if (!writeback.advance()) {
                 return false;
             }
 
@@ -104,7 +115,7 @@ Abr::ChainReadOptions Tool::chainReadOptions(const CommonOptions& options, const
 }
 
 bool Tool::copyChainToBackup(BackupChain& chain, const std::vector<MergedPiece>& plan, uint64_t total,
-                       Abr::IBackup& backup, uint32_t bufferSize, bool linePerUpdate,
+                       Abr::IBackup& backup, const StorageOptions& storage, uint32_t bufferSize, bool linePerUpdate,
                        const Abr::ChainReadOptions& readOptions)
 {
     Abr::ChainDecoder decoder;
@@ -112,6 +123,7 @@ bool Tool::copyChainToBackup(BackupChain& chain, const std::vector<MergedPiece>&
         return false;
     }
 
+    Plat::SteadyWriteback writeback(dataFile(storage));
     ProgressPrinter progress(total, linePerUpdate);
     std::vector<uint8_t> buf(bufferSize);
 
@@ -134,6 +146,9 @@ bool Tool::copyChainToBackup(BackupChain& chain, const std::vector<MergedPiece>&
             if (!backup.saveDataRange(buf.data(), count, piece.origOffset + done)) {
                 std::cerr << "Error: failed to save data range at offset "
                           << (piece.origOffset + done) << "\n";
+                return false;
+            }
+            if (!writeback.advance()) {
                 return false;
             }
 

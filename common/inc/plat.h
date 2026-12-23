@@ -46,6 +46,30 @@ namespace Plat
     std::filesystem::path path(const std::string& utf8);
 
     //
+    // Keeps a file that is being written to a network share moving to its server while it grows.
+    //
+    // The kernel holds what a program writes to a share in memory and may send most of it only when the file is
+    // closed. On a slow share that close takes minutes in which nothing seems to happen, and a backup server that
+    // watches the tool gives up on it. advance() starts sending what is new and waits for what was started before,
+    // so no more than two steps of it are ever left. It does nothing for a file on a local disk, and on Windows.
+    //
+    class SteadyWriteback
+    {
+    public:
+        // The file has to be open for writing in this process, and stay so for as long as advance() is called.
+        explicit SteadyWriteback(const std::string& utf8Path);
+
+        // Called after each write. False when the share refused data, with the error reported.
+        bool advance();
+
+    private:
+        std::string m_path;
+        int m_fd = -1;
+        uint64_t m_started = 0; // Up to here sending was started
+        uint64_t m_sent = 0;    // Up to here it was waited for
+    };
+
+    //
     // What the tool needs from the console and the standard streams, set for
     // the whole run and put back when it ends. On POSIX it does nothing --
     // the streams are already byte streams and a terminal needs no telling

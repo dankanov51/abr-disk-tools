@@ -73,15 +73,15 @@ namespace Tool
 
     uint32_t alignBufferSize(uint32_t size, uint32_t sectorSize);
 
-    bool copyToBackup(IDiskReader& reader, Abr::IBackup& backup, uint32_t bufferSize,
-                      bool linePerUpdate);
+    bool copyToBackup(IDiskReader& reader, Abr::IBackup& backup, const StorageOptions& storage,
+                      uint32_t bufferSize, bool linePerUpdate);
 
     // How the chain of 'restore' and 'copy' is read: ahead of the copy, with --read-threads and --read-ahead when
     // they were given, and otherwise as suits the storage mode the chain is read from.
     Abr::ChainReadOptions chainReadOptions(const CommonOptions& options, const std::string& mode);
 
     bool copyChainToBackup(BackupChain& chain, const std::vector<MergedPiece>& plan,
-                           uint64_t total, Abr::IBackup& backup, uint32_t bufferSize,
+                           uint64_t total, Abr::IBackup& backup, const StorageOptions& storage, uint32_t bufferSize,
                            bool linePerUpdate, const Abr::ChainReadOptions& readOptions);
     bool copyChainToDisk(BackupChain& chain, const std::vector<MergedPiece>& plan,
                          uint64_t total, IDiskWriter& writer, uint32_t bufferSize,

@@ -5,7 +5,17 @@
 //
 #include "plat.h"
 
+#include <cerrno>
 #include <csignal>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/vfs.h>
+#endif
 
 namespace {
 
@@ -62,6 +72,94 @@ std::filesystem::path Plat::path(const std::string& utf8)
     // A POSIX path is bytes, and the tool's strings are already those bytes.
     return std::filesystem::path(utf8);
 }
+
+#ifdef __linux__
+namespace {
+
+constexpr uint64_t kWritebackStep = 32ull << 20;
+
+bool onNetworkShare(int fd)
+{
+    struct statfs info = {};
+    if (fstatfs(fd, &info) != 0) {
+        return false;
+    }
+    switch (static_cast<uint32_t>(info.f_type)) {
+    case 0xFF534D42: // CIFS
+    case 0xFE534D42: // SMB 2 and later
+    case 0x6969:     // NFS
+        return true;
+    default:
+        return false;
+    }
+}
+
+// The descriptor this process writes the file through. A second one would be a second open of the file on the share,
+// which can cost the first its permission to cache.
+int openDescriptor(const std::string& path)
+{
+    std::error_code ec;
+    const std::filesystem::path wanted = std::filesystem::canonical(path, ec);
+    if (ec) {
+        return -1;
+    }
+    for (std::filesystem::directory_iterator it("/proc/self/fd", ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code linkError;
+        if (std::filesystem::read_symlink(it->path(), linkError) == wanted && !linkError) {
+            return std::atoi(it->path().filename().c_str());
+        }
+    }
+    return -1;
+}
+
+}
+
+Plat::SteadyWriteback::SteadyWriteback(const std::string& utf8Path)
+    : m_path(utf8Path)
+    , m_fd(openDescriptor(utf8Path))
+{
+    if (m_fd >= 0 && !onNetworkShare(m_fd)) {
+        m_fd = -1;
+    }
+}
+
+bool Plat::SteadyWriteback::advance()
+{
+    struct stat info = {};
+    if (m_fd < 0 || fstat(m_fd, &info) != 0) {
+        return true;
+    }
+    const uint64_t size = static_cast<uint64_t>(info.st_size);
+    if (size < m_started + kWritebackStep) {
+        return true;
+    }
+
+    int failed = 0;
+    if (m_started > m_sent
+        && sync_file_range(m_fd, static_cast<off_t>(m_sent), static_cast<off_t>(m_started - m_sent),
+                           SYNC_FILE_RANGE_WAIT_BEFORE | SYNC_FILE_RANGE_WRITE | SYNC_FILE_RANGE_WAIT_AFTER) != 0) {
+        failed = errno;
+    } else if (sync_file_range(m_fd, static_cast<off_t>(m_started), static_cast<off_t>(size - m_started),
+                               SYNC_FILE_RANGE_WRITE) != 0) {
+        failed = errno;
+    }
+    if (failed == EINVAL || failed == ESPIPE || failed == ENOSYS || failed == EINTR) {
+        // Not offered here, or stopped by a signal the copy loop looks at itself: closing the file sends the rest.
+        m_fd = -1;
+        return true;
+    }
+    if (failed != 0) {
+        std::cerr << "Error: writing '" << m_path << "' failed: " << std::strerror(failed) << "\n";
+        return false;
+    }
+    m_sent = m_started;
+    m_started = size;
+    return true;
+}
+#else
+Plat::SteadyWriteback::SteadyWriteback(const std::string& utf8Path) : m_path(utf8Path) {}
+bool Plat::SteadyWriteback::advance() { return true; }
+#endif
 
 // Nothing to set: stdin, stdout and stderr are byte streams here, and a
 // terminal needs no telling that what it is being sent is UTF-8.
