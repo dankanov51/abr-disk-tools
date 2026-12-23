@@ -13,6 +13,9 @@ cherry-pick.
 
 ### Changed
 
+- `backup` and `copy` send a backup to a repository on an SMB or NFS share while they write it, no more than 64 MiB behind,
+  instead of leaving up to gigabytes of it to the moment its file is closed. On a slow NAS that took minutes without a
+  sign of life.
 - The product is named SYS-PROTECT in the descriptions of the tools and of the
   nbdkit plugin, as the product name of the Windows programs, and in the Windows
   agent and its installer. The service `AltaStorAgent` and folders such

@@ -97,3 +97,11 @@ Plat::StdioSetup::~StdioSetup()
         SetConsoleOutputCP(m_codePage);
     }
 }
+
+// Windows sends what is written to a share by itself.
+Plat::SteadyWriteback::SteadyWriteback(const std::string& utf8Path) : m_path(utf8Path) {}
+
+bool Plat::SteadyWriteback::advance()
+{
+    return true;
+}

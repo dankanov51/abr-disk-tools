@@ -76,7 +76,7 @@ int Tool::runBackup(const std::string& programName, int argc, char* argv[])
         return 1;
     }
 
-    bool ok = copyToBackup(*pSource->reader, *pBackup,
+    bool ok = copyToBackup(*pSource->reader, *pBackup, options.storage,
                            alignBufferSize(kDefaultChunkSize, geometry.sectorSize), options.json);
 
     info = pBackup->getInfo();
