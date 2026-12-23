@@ -129,6 +129,9 @@ int commandStatus() {
         std::printf("Server:      %s\n", identity->serverUrl.c_str());
         std::printf("Fingerprint: %s\n", identity->thumbprint.empty() ? "(none, Windows checks the certificate)"
                                                                       : identity->thumbprint.c_str());
+        std::printf("New certificate: %s\n",
+                    identity->serverKey.empty() ? "not followed until the server has introduced itself (needs a current server)"
+                                                : "followed when the server proves that it is its own");
     } else {
         std::puts("Signed up:   no");
     }

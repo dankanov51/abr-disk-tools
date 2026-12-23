@@ -344,7 +344,40 @@ void changesAreFound() {
     check(throws([] { BaseIndex("f\t5\tC/a.txt\n"); }), "a line that is not an entry is refused");
 }
 
+void serversIntroduceThemselves() {
+    const std::string key(128, 'A');
+    const auto server = parseIntroduction(R"({"server_key":")" + std::string(128, 'a') +
+                                          R"(","server_urls":["https://backup","http://10.0.0.5",7,"https://10.0.0.5:8443"]})");
+    check(server.key == key, "the server's key in upper case");
+    check(server.urls == std::vector<std::string>{"https://backup", "https://10.0.0.5:8443"}, "only https addresses");
+    check(parseIntroduction(R"({"server_key":"AB"})").key.empty(), "a short key is none");
+    check(parseIntroduction("{}").urls.empty() && parseIntroduction("nonsense").key.empty(), "an older server");
+    std::string many = R"({"server_urls":[)";
+    for (int i = 0; i < 20; ++i) {
+        many += (i ? "," : "") + std::string("\"https://h") + std::to_string(i) + "\"";
+    }
+    check(parseIntroduction(many + "]}").urls.size() == MAX_SERVER_URLS, "a bounded number of addresses");
+}
+
+void addressesAreTriedInOrder() {
+    check(serverCandidates("https://a", {"https://b", "https://a", "https://c"}, "https://c", "https://d") ==
+              std::vector<std::string>{"https://a", "https://d", "https://c", "https://b"},
+          "the one in use, those set by hand, those the server named, each once");
+    check(serverCandidates("http://test", {"http://b"}, "http://test", "") == std::vector<std::string>{"http://test"},
+          "never a guess without https");
+}
+
+void proofsAreAskedFor() {
+    check(proofBody("ab") == R"({"nonce":"ab"})", "the nonce");
+    check(proofMessage("ab", "CD") == "SYS-PROTECT agent server proof v1\nab\nCD\n", "what the server signs");
+    check(parseProofSignature(R"({"signature":")" + std::string(128, 'b') + "\"}") == std::string(128, 'B'), "a signature");
+    check(parseProofSignature(R"({"signature":"BB"})").empty(), "a short signature");
+}
+
 int main() {
+    serversIntroduceThemselves();
+    addressesAreTriedInOrder();
+    proofsAreAskedFor();
     timesKeepTheirFraction();
     changesAreFound();
     ordersAreRead();

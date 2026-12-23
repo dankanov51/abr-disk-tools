@@ -16,7 +16,6 @@ namespace abr::agent {
 
 namespace {
 
-constexpr int TIMEOUT_MS = 30'000;
 // Sending a part of a backup archive and waiting for the answer may take longer on a slow line.
 constexpr int TRANSFER_TIMEOUT_MS = 300'000;
 
@@ -28,6 +27,17 @@ struct HandleCloser {
     }
 };
 using Handle = std::unique_ptr<void, HandleCloser>;
+
+// Thrown before any body is sent.
+struct OtherCertificate : ConnectionError {
+    explicit OtherCertificate(std::string fingerprint)
+        : ConnectionError("the server's certificate is not the one the agent was installed for (fingerprint " +
+                          (fingerprint.empty() ? std::string("unreadable") : fingerprint) +
+                          "), and the server did not prove that it is its own. If the server was set up anew, install "
+                          "the agent with a new file from the console."),
+          seen(std::move(fingerprint)) {}
+    std::string seen;
+};
 
 [[noreturn]] void fail(const std::string& what, DWORD error = GetLastError()) {
     throw ConnectionError(what + ": " + errorText(error));
@@ -64,8 +74,9 @@ bool plainHttpAllowed() {
 
 } // namespace
 
-HttpsClient::HttpsClient(std::string serverUrl, std::string thumbprint)
-    : serverUrl_(std::move(serverUrl)), thumbprint_(std::move(thumbprint)) {}
+HttpsClient::HttpsClient(std::string serverUrl, std::string thumbprint, CertificateCheck onOtherCertificate)
+    : serverUrl_(std::move(serverUrl)), thumbprint_(std::move(thumbprint)),
+      onOtherCertificate_(std::move(onOtherCertificate)) {}
 
 HttpResponse HttpsClient::postJson(const std::string& path, const std::string& body) const {
     return post(path, "application/json", body);
@@ -73,6 +84,19 @@ HttpResponse HttpsClient::postJson(const std::string& path, const std::string& b
 
 HttpResponse HttpsClient::post(const std::string& path, const std::string& contentType, const std::string& body,
                                std::size_t maxResponseBytes) const {
+    try {
+        return postOnce(path, contentType, body, maxResponseBytes);
+    } catch (const OtherCertificate& other) {
+        if (other.seen.empty() || !onOtherCertificate_ || !onOtherCertificate_(serverUrl_, other.seen)) {
+            throw;
+        }
+        thumbprint_ = other.seen;
+    }
+    return postOnce(path, contentType, body, maxResponseBytes);
+}
+
+HttpResponse HttpsClient::postOnce(const std::string& path, const std::string& contentType, const std::string& body,
+                                   std::size_t maxResponseBytes) const {
     const std::wstring url = widen(serverUrl_);
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof parts;
@@ -98,7 +122,7 @@ HttpResponse HttpsClient::post(const std::string& path, const std::string& conte
     if (!session) {
         fail("cannot start WinHTTP");
     }
-    WinHttpSetTimeouts(session.get(), TIMEOUT_MS, TIMEOUT_MS, TRANSFER_TIMEOUT_MS, TRANSFER_TIMEOUT_MS);
+    WinHttpSetTimeouts(session.get(), connectTimeoutMs_, connectTimeoutMs_, TRANSFER_TIMEOUT_MS, TRANSFER_TIMEOUT_MS);
 
     Handle connection(WinHttpConnect(session.get(), host, parts.nPort, 0));
     if (!connection) {
@@ -127,9 +151,7 @@ HttpResponse HttpsClient::post(const std::string& path, const std::string& conte
     if (secure && !thumbprint_.empty()) {
         const std::string seen = certificateFingerprint(request.get());
         if (seen != thumbprint_) {
-            throw ConnectionError("the server's certificate is not the one the agent was installed for (fingerprint " +
-                                  (seen.empty() ? std::string("unreadable") : seen) +
-                                  "). Install the agent again with the fingerprint the console shows.");
+            throw OtherCertificate(seen);
         }
     }
     DWORD written = 0;
