@@ -17,6 +17,9 @@ cherry-pick.
   nbdkit plugin, as the product name of the Windows programs, and in the Windows
   agent and its installer. The service `AltaStorAgent` and folders such
   as `%ProgramData%\AltaStor\vddk` keep their names.
+- `abr-agent` 1.3.1 installs its license, its notices and those of the
+  third-party software in it beside the program. Its installer names SYS-PROTECT
+  as the publisher; the program keeps the copyright of Norvitex OÜ.
 
 ### Added
 

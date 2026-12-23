@@ -33,6 +33,10 @@ The last three rows are the runtime of a MinGW-w64 build.
 An MSVC build of a Windows tool has Microsoft's C and C++ runtime built in instead, under the license terms of
 Visual Studio.
 
+`nbdkit-abr-plugin.so` has the components of `abr-vmdk-tool` on Linux that are built in there, except Boost and pugixml.
+`abr-agent.exe`, the Windows agent, has only the [MinGW-w64 runtime](#mingw-w64-runtime), [winpthreads](#winpthreads) and
+the [GCC runtime](#gcc-runtime) built in.
+
 `abr-vmdk-tool --api vddk` loads the VMware Virtual Disk Development Kit at run time from where it is installed on the
 host.
 The VDDK is not distributed with the tool and comes under the license it is downloaded with.

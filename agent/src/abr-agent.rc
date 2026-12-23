@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright © 2026 Norvitex OÜ (AltaStor.com)
 
+#pragma code_page(65001)
+
 #include <winver.h>
 #include "version.h"
 
@@ -12,9 +14,10 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "Norvitex OÜ (AltaStor.com)"
+            VALUE "CompanyName", "SYS-PROTECT"
             VALUE "FileDescription", "SYS-PROTECT Backup Agent"
             VALUE "FileVersion", ABR_AGENT_VERSION
+            VALUE "LegalCopyright", "Copyright © 2026 Norvitex OÜ (AltaStor.com), modified for SYS-PROTECT"
             VALUE "ProductName", "SYS-PROTECT Backup & Replication"
             VALUE "ProductVersion", ABR_AGENT_VERSION
             VALUE "OriginalFilename", "abr-agent.exe"
