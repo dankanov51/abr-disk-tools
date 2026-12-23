@@ -8,6 +8,7 @@
 #include "https.h"
 #include "machine_info.h"
 #include "protocol.h"
+#include "server_proof.h"
 #include "settings.h"
 #include "windows_util.h"
 
@@ -21,6 +22,8 @@ namespace {
 
 constexpr int RETRY_MIN_SECONDS = 15;
 constexpr int RETRY_MAX_SECONDS = 300;
+// An address the server only may have gets less time than the one in use.
+constexpr int GUESS_CONNECT_TIMEOUT_MS = 5'000;
 
 enum class Outcome { Ok, Retry, NeedsSignUp };
 
@@ -59,23 +62,94 @@ std::optional<Identity> ensureIdentity(const Machine& machine) {
         return std::nullopt;
     }
     const Registration registration = parseRegistration(response.body);
-    const Identity identity{registration.agentId, registration.agentKey, settings.serverUrl, settings.thumbprint};
+    const ServerIntroduction server = parseIntroduction(response.body);
+    const Identity identity{registration.agentId, registration.agentKey, settings.serverUrl, settings.thumbprint,
+                            server.key,           server.urls,           settings.serverUrl};
     saveIdentity(identity);
     forgetToken();
     logLine("Signed up at " + settings.serverUrl + " as agent " + identity.agentId + ".");
     return identity;
 }
 
-Step reportOnce() {
-    const Machine machine = describeMachine();
-    const auto identity = ensureIdentity(machine);
-    if (!identity) {
+// Accepts another certificate of the server when it proves that it is its own, and pins that one from then on.
+CertificateCheck followServer(const Identity& identity) {
+    return [identity](const std::string& url, const std::string& seen) {
+        if (!serverProves(url, seen, identity.serverKey)) {
+            return false;
+        }
+        logLine("The server has a new certificate (fingerprint " + seen +
+                ") and proved that it is its own. The agent accepts it from now on.");
+        if (auto current = loadIdentity(); current && current->agentId == identity.agentId) {
+            current->thumbprint = seen;
+            saveIdentity(*current);
+        }
+        return true;
+    };
+}
+
+struct Report {
+    HttpResponse response;
+    Identity identity; // with the address and the certificate the server answered with
+};
+
+// Reports to the server at the address in use, or, when it is not reached there, at another one it may have. The
+// server is checked at each before the agent's key is sent. Throws the first address's error when none answers.
+Report sendReport(const Identity& identity, const Machine& machine, HANDLE stopEvent) {
+    const std::string body = heartbeatBody(identity.agentId, identity.agentKey, machine);
+    const auto candidates =
+        serverCandidates(identity.serverUrl, identity.serverUrls, identity.signedUpAt, loadSettings().serverUrl);
+    std::string firstError;
+    for (const auto& url : candidates) {
+        const bool guess = url != identity.serverUrl;
+        if (guess && stopEvent && WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
+            break;
+        }
+        HttpsClient client(url, identity.thumbprint, followServer(identity));
+        if (guess) {
+            client.setConnectTimeout(GUESS_CONNECT_TIMEOUT_MS);
+        }
+        try {
+            HttpResponse response = client.postJson("/agent/v1/heartbeat", body);
+            // At another address only this server's own answers count, not those of something in front of it.
+            if (guess && response.status != 200) {
+                continue;
+            }
+            Identity reached = loadIdentity().value_or(identity);
+            if (guess) {
+                logLine("The server is not reached at " + identity.serverUrl + " but at " + url +
+                        ". The agent uses that address from now on.");
+                reached.serverUrl = url;
+                saveIdentity(reached);
+            }
+            return {std::move(response), std::move(reached)};
+        } catch (const ConnectionError& error) {
+            if (firstError.empty()) {
+                firstError = error.what();
+            }
+        }
+    }
+    throw ConnectionError(firstError);
+}
+
+Step reportOnce(HANDLE stopEvent) {
+    Machine machine = describeMachine();
+    const auto known = ensureIdentity(machine);
+    if (!known) {
         return {Outcome::Retry, RETRY_MAX_SECONDS};
     }
-    const HttpsClient client(identity->serverUrl, identity->thumbprint);
-    const HttpResponse response =
-        client.postJson("/agent/v1/heartbeat", heartbeatBody(identity->agentId, identity->agentKey, machine));
+    machine.serverKey = known->serverKey;
+    const auto [response, reached] = sendReport(*known, machine, stopEvent);
+    std::optional<Identity> identity = reached;
     if (response.status == 200) {
+        // Remember what the server says about itself, for when its certificate or its address changes.
+        const ServerIntroduction server = parseIntroduction(response.body);
+        if (!server.key.empty()) {
+            identity->serverKey = server.key;
+            identity->serverUrls = server.urls;
+            if (*identity != reached) {
+                saveIdentity(*identity);
+            }
+        }
         return {Outcome::Ok, parsePollSeconds(response.body), parseOrders(response.body),
                 parseRestoreOrders(response.body), identity};
     }
@@ -89,9 +163,9 @@ Step reportOnce() {
     return {Outcome::Retry, RETRY_MIN_SECONDS};
 }
 
-Step guardedReport() {
+Step guardedReport(HANDLE stopEvent) {
     try {
-        return reportOnce();
+        return reportOnce(stopEvent);
     } catch (const std::exception& error) {
         logLine(error.what());
     }
@@ -105,13 +179,14 @@ void runAgent(HANDLE stopEvent) {
     int retrySeconds = RETRY_MIN_SECONDS;
     bool reported = false;
     while (true) {
-        Step step = guardedReport();
+        Step step = guardedReport(stopEvent);
         if (step.outcome == Outcome::NeedsSignUp) {
             forgetIdentity();
         }
         int waitSeconds = step.waitSeconds;
         if ((!step.orders.empty() || !step.restores.empty()) && step.identity) {
-            const HttpsClient client(step.identity->serverUrl, step.identity->thumbprint);
+            const HttpsClient client(step.identity->serverUrl, step.identity->thumbprint,
+                                     followServer(*step.identity));
             // Restores first: someone is waiting for their files
             for (const auto& order : step.restores) {
                 if (WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
@@ -147,7 +222,7 @@ void runAgent(HANDLE stopEvent) {
 }
 
 bool signUpAndReportOnce() {
-    const Step step = guardedReport();
+    const Step step = guardedReport(nullptr);
     if (step.outcome == Outcome::NeedsSignUp) {
         forgetIdentity();
     }

@@ -186,6 +186,15 @@ std::optional<Identity> loadIdentity() {
         identity.agentKey = unprotect(state.stringAt("agent_key_dpapi").value_or(""));
         identity.serverUrl = state.stringAt("server_url").value_or("");
         identity.thumbprint = normalizeThumbprint(state.stringAt("thumbprint").value_or(""));
+        identity.serverKey = normalizeHex(state.stringAt("server_key").value_or(""), 128);
+        if (const json::Value* urls = state.find("server_urls"); urls != nullptr && urls->isArray()) {
+            for (const auto& url : urls->asArray()) {
+                if (url.isString()) {
+                    identity.serverUrls.push_back(url.asString());
+                }
+            }
+        }
+        identity.signedUpAt = state.stringAt("signed_up_at").value_or(identity.serverUrl);
         if (identity.agentId.empty() || identity.agentKey.empty() || identity.serverUrl.empty()) {
             return std::nullopt;
         }
@@ -196,11 +205,18 @@ std::optional<Identity> loadIdentity() {
 }
 
 void saveIdentity(const Identity& identity) {
+    json::Array urls;
+    for (const auto& url : identity.serverUrls) {
+        urls.emplace_back(url);
+    }
     const json::Object state{
         {"agent_id", identity.agentId},
         {"agent_key_dpapi", protect(identity.agentKey)},
         {"server_url", identity.serverUrl},
         {"thumbprint", identity.thumbprint},
+        {"server_key", identity.serverKey},
+        {"server_urls", std::move(urls)},
+        {"signed_up_at", identity.signedUpAt},
     };
     writeFileAtomically(statePath(), json::write(json::Value(state)));
 }

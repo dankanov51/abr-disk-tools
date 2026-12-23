@@ -20,7 +20,12 @@ folders when a file-backup job of the server asks for it, whole or only what cha
   given none, leaves it as it is. Its log is `agent.log` there.
 - The agent opens every connection itself, over HTTPS. With a fingerprint it accepts exactly the certificate whose
   SHA-256 that is, whoever issued it, and sends its secrets only after the check; without one Windows checks the
-  certificate. `http://` is refused unless `ABR_AGENT_ALLOW_HTTP=1` (for a test server only).
+  certificate. When the server has another certificate, the agent asks it to prove that it is its own: the server signs
+  a random nonce and the certificate's SHA-256 with the key it introduced itself with, and the agent checks that
+  against the certificate it saw, then pins the new one (`abr-core`, `doc/WindowsAgent.md`). `http://` is refused unless `ABR_AGENT_ALLOW_HTTP=1` (for a test server only).
+- A server that is not reached at its address is tried at `Server` in the registry, where the agent signed up, and at
+  the addresses the server named; the one that answers is used from then on. So a new address can also be set by hand or
+  by group policy: `reg add HKLM\SOFTWARE\AltaStor\Agent /v Server /d https://new-address /f`.
 - A server that no longer knows the agent (removed from the inventory) is logged; the agent signs up again once it
   is given a new token.
 
@@ -110,6 +115,7 @@ cmake -S agent -B build-agent-linux -G Ninja && cmake --build build-agent-linux 
 | `src/main.cpp` | the service and the commands |
 | `src/agent_loop.cpp` | sign-up and the reports, with retries |
 | `src/https.cpp` | WinHTTP, the certificate pin |
+| `src/server_proof.cpp` | the server's proof that a new certificate is its own |
 | `src/settings.cpp` | the registry settings, the DPAPI-protected identity |
 | `src/machine_info.cpp` | MachineGuid, names, Windows version, fixed volumes |
 | `src/file_backup.cpp` | a file-backup order: the walk, the reading, the parts |

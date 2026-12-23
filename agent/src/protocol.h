@@ -32,6 +32,7 @@ struct Machine {
     std::string osKind;     // "client" or "server"
     std::string agentVersion;
     std::vector<Volume> volumes;
+    std::string serverKey; // the key of the server's agent identity the agent holds, empty for none
 };
 
 struct Registration {
@@ -117,6 +118,28 @@ std::string registerBody(const std::string& token, const Machine& machine);
 // server's certificate has been checked (see https.cpp).
 std::string heartbeatBody(const std::string& agentId, const std::string& agentKey, const Machine& machine);
 
+// What the answers to a sign-up and to a report say about the server, for when its certificate or address changes.
+struct ServerIntroduction {
+    std::string key;               // its agent identity: ECDSA P-256, X and Y in upper-case hex; empty when it says none
+    std::vector<std::string> urls; // where else it may be reached, https:// only
+};
+ServerIntroduction parseIntroduction(const std::string& body);
+
+constexpr std::size_t MAX_SERVER_URLS = 8;
+
+// The addresses to try, in order and each once: the one in use, the one in the settings, the one the agent signed up at
+// and the ones the server named. Any but the first only when it starts with https://.
+std::vector<std::string> serverCandidates(const std::string& inUse, const std::vector<std::string>& announced,
+                                          const std::string& signedUpAt, const std::string& inSettings);
+
+// POST /agent/v1/server-proof: the server proves that the certificate it serves is its own.
+std::string proofBody(const std::string& nonce);
+// The signature in the answer, r and s in upper-case hex; empty when there is none.
+std::string parseProofSignature(const std::string& body);
+// What the server signs: the agent's nonce (lower-case hex) and the SHA-256 of the certificate the agent saw
+// (upper-case hex).
+std::string proofMessage(const std::string& nonce, const std::string& certificate);
+
 // The answer to a sign-up; throws std::runtime_error when it lacks the agent's ID or key.
 Registration parseRegistration(const std::string& body);
 // The poll interval of a heartbeat's answer, within bounds; DEFAULT_POLL_SECONDS when it has none.
@@ -129,6 +152,8 @@ std::string errorMessage(const std::string& body);
 // A SHA-256 fingerprint as the server shows it ("AB:CD:..."), or as typed, in upper-case hex without separators;
 // empty when it is not 64 hex digits.
 std::string normalizeThumbprint(const std::string& text);
+// The same for hex of any other length: digits hex digits, or empty.
+std::string normalizeHex(const std::string& text, std::size_t digits);
 
 // The file-backup orders in the answer to a report; an order of another type, or one without an ID or a path, is
 // left out.

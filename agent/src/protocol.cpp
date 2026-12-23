@@ -37,6 +37,7 @@ json::Object machineMembers(const Machine& machine) {
         {"os_kind", machine.osKind},
         {"agent_version", machine.agentVersion},
         {"volumes", std::move(volumes)},
+        {"server_key", machine.serverKey},
     };
 }
 
@@ -106,6 +107,10 @@ std::string errorMessage(const std::string& body) {
 }
 
 std::string normalizeThumbprint(const std::string& text) {
+    return normalizeHex(text, 64);
+}
+
+std::string normalizeHex(const std::string& text, std::size_t digits) {
     std::string hex;
     for (const char c : text) {
         if (c == ':' || c == ' ' || c == '-') {
@@ -116,7 +121,58 @@ std::string normalizeThumbprint(const std::string& text) {
         }
         hex += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     }
-    return hex.size() == 64 ? hex : "";
+    return hex.size() == digits ? hex : "";
+}
+
+ServerIntroduction parseIntroduction(const std::string& body) {
+    ServerIntroduction introduction;
+    const auto value = tryParse(body);
+    if (!value) {
+        return introduction;
+    }
+    introduction.key = normalizeHex(value->stringAt("server_key").value_or(""), 128);
+    const json::Value* urls = value->find("server_urls");
+    if (urls != nullptr && urls->isArray()) {
+        for (const auto& url : urls->asArray()) {
+            if (introduction.urls.size() == MAX_SERVER_URLS) {
+                break;
+            }
+            if (url.isString() && url.asString().size() <= 300 && url.asString().starts_with("https://")) {
+                introduction.urls.push_back(url.asString());
+            }
+        }
+    }
+    return introduction;
+}
+
+std::vector<std::string> serverCandidates(const std::string& inUse, const std::vector<std::string>& announced,
+                                          const std::string& signedUpAt, const std::string& inSettings) {
+    std::vector<std::string> candidates{inUse};
+    const auto add = [&](const std::string& url) {
+        if (url.starts_with("https://") && std::find(candidates.begin(), candidates.end(), url) == candidates.end()) {
+            candidates.push_back(url);
+        }
+    };
+    // What was set by hand comes before the server's own guesses.
+    add(inSettings);
+    add(signedUpAt);
+    for (const auto& url : announced) {
+        add(url);
+    }
+    return candidates;
+}
+
+std::string proofBody(const std::string& nonce) {
+    return json::write(json::Value(json::Object{{"nonce", nonce}}));
+}
+
+std::string parseProofSignature(const std::string& body) {
+    const auto value = tryParse(body);
+    return value ? normalizeHex(value->stringAt("signature").value_or(""), 128) : "";
+}
+
+std::string proofMessage(const std::string& nonce, const std::string& certificate) {
+    return "SYS-PROTECT agent server proof v1\n" + nonce + "\n" + certificate + "\n";
 }
 
 std::vector<BackupOrder> parseOrders(const std::string& body) {

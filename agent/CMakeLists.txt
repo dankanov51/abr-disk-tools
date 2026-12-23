@@ -15,7 +15,7 @@
 # On Linux without a toolchain file it builds and runs the tests of the parts
 # that are not Windows: ctest --test-dir build-agent.
 #
-#   ABR_AGENT_VERSION   the version, 1.3.1 by default; the MSI's ProductVersion
+#   ABR_AGENT_VERSION   the version, 1.4.0 by default; the MSI's ProductVersion
 #                       takes its first three numbers
 cmake_minimum_required(VERSION 3.20)
 
@@ -23,7 +23,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{ABR_AGENT_TOOLCHAIN})
     set(CMAKE_TOOLCHAIN_FILE "$ENV{ABR_AGENT_TOOLCHAIN}")
 endif()
 
-set(ABR_AGENT_VERSION "1.3.1" CACHE STRING "Version of abr-agent and its MSI")
+set(ABR_AGENT_VERSION "1.4.0" CACHE STRING "Version of abr-agent and its MSI")
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" ABR_AGENT_MSI_VERSION "${ABR_AGENT_VERSION}")
 if(NOT ABR_AGENT_MSI_VERSION)
     message(FATAL_ERROR "ABR_AGENT_VERSION=${ABR_AGENT_VERSION} does not start with three numbers.")
@@ -65,6 +65,7 @@ add_executable(abr-agent
     src/file_restore.cpp
     src/https.cpp
     src/machine_info.cpp
+    src/server_proof.cpp
     src/settings.cpp
     src/windows_util.cpp
     src/abr-agent.rc)
